@@ -59,7 +59,10 @@ function createCommunity({ tasks, custom, changed, history }) {
   }
 
   async function sync(state, force = false) {
-    if (!state || !remote || state.busy || (!force && Date.now() - state.last < 120000)) return;
+    if (!state || !remote || state.busy) return;
+    const interval = state.error ? 5000 : 120000;
+    if (!force && state.last && Date.now() - state.last < interval) return;
+    if (state.timer) clearTimeout(state.timer);
     state.last = Date.now();
     state.busy = true;
     status();
@@ -95,12 +98,29 @@ function createCommunity({ tasks, custom, changed, history }) {
         if (update && enabled && visible && state === current) changed();
       }
       state.error = false;
+      state.failures = 0;
     } catch {
       state.error = true;
+      state.failures = (state.failures || 0) + 1;
+      state.last = Date.now();
     } finally {
       state.busy = false;
       if (state === current) status();
-      if (states.get(kind) === state) window.dispatchEvent(new Event('communitysync'));
+      if (states.get(kind) === state) {
+        if (state.retryOnline && state.error) {
+          state.retryOnline = false;
+          sync(state, true);
+        } else {
+          state.retryOnline = false;
+          window.dispatchEvent(new Event('communitysync'));
+          if (state.error && window.navigator?.onLine && !state.busy) {
+            const delay = Math.min(60000, 5000 * 2 ** (state.failures - 1));
+            state.timer = setTimeout(() => {
+              if (states.get(kind) === state && needed(state) && !document.hidden) sync(state, true);
+            }, delay);
+          }
+        }
+      }
     }
   }
 
@@ -123,9 +143,22 @@ function createCommunity({ tasks, custom, changed, history }) {
     return enabled ? current.adapter : null;
   }
 
-  function refresh() {
-    if (visible && enabled && !document.hidden) sync(current);
+  let evaluationState;
+  function needed(state) {
+    return (
+      (state === current && visible && enabled) ||
+      (state === evaluationState && get('analysis').open && !get('effects').hidden)
+    );
   }
+  function refresh() {
+    if (!document.hidden) for (const state of states.values()) if (needed(state)) sync(state);
+  }
+  window.addEventListener('online', () => {
+    for (const state of states.values()) {
+      if (state.busy) state.retryOnline = true;
+      else if (state.error || needed(state)) sync(state, true);
+    }
+  });
   setInterval(refresh, 120000);
   document.addEventListener('visibilitychange', refresh);
   get('communityButton').onclick = () => {
@@ -167,7 +200,10 @@ function createCommunity({ tasks, custom, changed, history }) {
     snapshot(kind, refresh = false) {
       const state = stateFor(kind);
       // 평가 표본의 중복 검사는 손글씨 판정 스위치와 독립적이다.
-      if (refresh) sync(state);
+      if (refresh) {
+        evaluationState = state;
+        sync(state);
+      }
       return {
         revision: state.revision || '',
         shared: state?.revision ? state.adapter : null,
@@ -176,11 +212,16 @@ function createCommunity({ tasks, custom, changed, history }) {
         error: !!state?.error,
       };
     },
+    retry(kind) {
+      return sync(stateFor(kind), true);
+    },
     share,
     hide() {
       visible = false;
     },
     invalidate() {
+      for (const state of states.values()) if (state.timer) clearTimeout(state.timer);
+      evaluationState = null;
       states.clear();
       current = null;
     },

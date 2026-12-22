@@ -8,6 +8,10 @@ const app = fs.readFileSync('src/app.js', 'utf8');
 function page(url) {
   const element = () => ({
     setAttribute() {},
+    setCustomValidity(message) {
+      this.error = message;
+    },
+    reportValidity() {},
     append() {},
     querySelector: element,
   });
@@ -35,7 +39,9 @@ function page(url) {
     binaryLabel: p => (p >= 0.5 ? 'ㅇ' : 'ㅁ'),
     createScene() {},
     createLab() {},
-    createPad() {},
+    createPad(canvas, update) {
+      return (paths, label, silent) => update(paths || [], label, silent);
+    },
     setupAnalysis() {},
     rasterInk() {},
     createBlocks: () => blocks,
@@ -46,6 +52,7 @@ function page(url) {
     trainingKey,
     createCoach: () => ({
       visible() {},
+      clearReport() {},
       metadata: () => ({
         personal_applied: 0,
         personal_count: 2,
@@ -64,6 +71,12 @@ function page(url) {
   return { run, get, context };
 }
 
+const lookupPage = page('#syllables');
+lookupPage.get('lookup').value = 'ㄱ';
+lookupPage.get('findBlock').onsubmit({ preventDefault() {} });
+assert.ok(lookupPage.get('lookup').error);
+lookupPage.run("setLookup('한')");
+assert.equal(lookupPage.get('lookup').error, '');
 const jamoLink = page('?epoch=36&id=285&group=30#vol');
 assert.equal(jamoLink.run('initialLetterId'), 285);
 assert.equal(jamoLink.run('binaryGlyph'), 556);
@@ -157,6 +170,16 @@ async function checkHistory() {
   assert.equal(run('flat'), true);
   assert.equal(run('epoch'), 35);
   assert.equal(context.location.href, target.url);
+  run("sampleName='ㅏ'; writing=tracking=true; flat=false; syncAddress();");
+  const example = context.history.state;
+  assert.equal(example.parallax.example, 'ㅏ');
+  assert.equal(example.parallax.mode, 'trace');
+  assert.ok(!example.url.includes(encodeURIComponent('ㅏ')));
+  run("sampleName=''; tracking=false; train=async mode=>{rasterize();tracking=mode==='trace' && !!ink;};");
+  context.rasterInk = strokes => (strokes.length ? [1] : null);
+  await run('followAddress();navigation;');
+  assert.equal(run('sampleName'), 'ㅏ');
+  assert.equal(run('tracking'), true);
   console.log('회차와 선택 표본, 필터와 단면 방문 기록 복원 확인');
 }
 checkHistory().catch(error => {

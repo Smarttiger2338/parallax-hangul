@@ -209,13 +209,72 @@ function createScene(canvas, choose, filter) {
     text(str, x, y + 4, '#f4fbff');
   }
 
+  // 단면과 클릭 좌표에 같은 확대·이동 값을 쓴다.
+  let mapBox;
+  const map = { scale: 1, x: 0, y: 0 };
+  function mapBounds() {
+    const rect = canvas.getBoundingClientRect();
+    const wide = W >= 780 && window.innerWidth > 1029;
+    const bottomOf = selector => document.querySelector(selector).getBoundingClientRect().bottom - rect.top;
+    const top = wide
+      ? 78
+      : Math.max(
+          bottomOf('.switch'),
+          bottomOf('#amount'),
+          bottomOf('#correctCounts'),
+          bottomOf('#blockControls'),
+          bottomOf('#letterControls'),
+        ) + 12;
+    const x = wide ? 217 : 12;
+    const bottom = window.innerWidth <= 800 ? 85 : 77;
+    return { x, y: top, w: W - x, h: H - top - bottom, bottom };
+  }
+  function clampMap() {
+    for (const [key, size] of [
+      ['x', 'w'],
+      ['y', 'h'],
+    ])
+      map[key] = Math.max((1 - map.scale) * mapBox[size], Math.min(0, map[key]));
+  }
+  function scaleMap(factor) {
+    const prev = map.scale;
+    map.scale = factor ? Math.min(6, Math.max(1, prev * factor)) : 1;
+    if (mapBox) {
+      map.x = ((map.x - mapBox.w / 2) * map.scale) / prev + mapBox.w / 2;
+      map.y = ((map.y - mapBox.h / 2) * map.scale) / prev + mapBox.h / 2;
+      clampMap();
+    }
+    const enlarged = flat && map.scale > 1;
+    canvas.classList.toggle('panning', enlarged);
+    if (enlarged) canvas.tabIndex = 0;
+    else canvas.removeAttribute('tabindex');
+    document.getElementById('mapReset').textContent = Math.round(map.scale * 100) + '%';
+    document.getElementById('mapOut').disabled = !enlarged;
+    document.getElementById('mapIn').disabled = map.scale === 6;
+    if (flat)
+      document.getElementById('hint').textContent = enlarged
+        ? '드래그 또는 방향키로 이동 · 점 선택'
+        : '점 선택 · + 버튼으로 확대';
+    hover = null;
+    dirty = true;
+  }
+  canvas.onkeydown = ev => {
+    if (!flat || map.scale <= 1) return;
+    const delta = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[ev.key];
+    if (!delta) return;
+    ev.preventDefault();
+    map.x += delta[0] * 60;
+    map.y += delta[1] * 60;
+    clampMap();
+    hover = null;
+    dirty = true;
+  };
   function drawMap() {
-    const small = W < 780,
-      top = small ? 188 : 94,
-      left = small ? 26 : 205;
-    const cell = Math.min((W - left - 25) / 41, (H - top - 103) / 25);
+    const top = mapBox.y + 24,
+      left = mapBox.x + 14;
+    const cell = Math.min((W - left - 25) / 41, (H - top - mapBox.bottom - 25) / 25);
     const ox = left + (W - left - 25 - cell * 41) / 2,
-      oy = top + (H - top - 103 - cell * 25) / 2;
+      oy = top + (H - top - mapBox.bottom - 25 - cell * 25) / 2;
     const f = frames[epoch];
     for (let i = 0; i < 1025; i++) {
       const x = ox + ((i % 41) + 0.5) * cell,
@@ -238,10 +297,22 @@ function createScene(canvas, choose, filter) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
     hits = [];
+    if (flat) {
+      mapBox = mapBounds();
+      clampMap();
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(mapBox.x, mapBox.y, mapBox.w, mapBox.h);
+      ctx.clip();
+      ctx.translate(mapBox.x + map.x, mapBox.y + map.y);
+      ctx.scale(map.scale, map.scale);
+      ctx.translate(-mapBox.x, -mapBox.y);
+    }
     if (trace)
       renderInkTrace(trace, { ctx, W, H, rot, tilt, zoom, epoch, hits, dot, line, text, stars, halos });
     else if (atlas)
       renderAtlas(atlas, {
+        mapBox: flat ? mapBox : null,
         ctx,
         W,
         H,
@@ -262,6 +333,7 @@ function createScene(canvas, choose, filter) {
       });
     else if (flat) drawMap();
     else draw3d();
+    if (flat) ctx.restore();
     if ((hover && hover.j === epoch) || (hover && !flat)) {
       marker(hover.x, hover.y, 7);
       if (trace) {
@@ -299,12 +371,18 @@ function createScene(canvas, choose, filter) {
     const r = canvas.getBoundingClientRect(),
       x = ev.clientX - r.left,
       y = ev.clientY - r.top;
+    if (flat && (!mapBox || x < mapBox.x || y < mapBox.y || y > H - mapBox.bottom)) return null;
+    const u = flat ? mapBox.x + (x - mapBox.x - map.x) / map.scale : x;
+    const v = flat ? mapBox.y + (y - mapBox.y - map.y) / map.scale : y;
     let best = Infinity,
       hit = null;
     for (const p of hits) {
-      const d = (x - p.x) ** 2 + (y - p.y) ** 2;
+      const d = (u - p.x) ** 2 + (v - p.y) ** 2;
       if (p.rx) {
-        if (Math.abs(x - p.x) <= p.rx && Math.abs(y - p.y) <= p.ry) return p;
+        if (Math.abs(u - p.x) <= p.rx && Math.abs(v - p.y) <= p.ry) {
+          hit = p;
+          break;
+        }
         continue;
       }
       const penalty = (epoch === p.j ? 0 : 10) - (p.priority || 0) * 2;
@@ -313,24 +391,35 @@ function createScene(canvas, choose, filter) {
         best = d + penalty;
       }
     }
-    return hit;
+    if (!hit || !flat) return hit;
+    return {
+      ...hit,
+      x: mapBox.x + map.x + (hit.x - mapBox.x) * map.scale,
+      y: mapBox.y + map.y + (hit.y - mapBox.y) * map.scale,
+    };
   }
   canvas.onpointerdown = ev => {
     canvas.setPointerCapture(ev.pointerId);
     hover = null;
     dirty = true;
-    drag = { x: ev.clientX, y: ev.clientY, rot, tilt, moved: false };
+    drag = { x: ev.clientX, y: ev.clientY, rot, tilt, mx: map.x, my: map.y, moved: false };
   };
   canvas.onpointermove = ev => {
     if (!drag) {
       hover = find(ev);
-      canvas.style.cursor = hover ? 'pointer' : flat ? 'default' : 'grab';
+      canvas.style.cursor = hover ? 'pointer' : flat && map.scale === 1 ? 'default' : 'grab';
       dirty = true;
       return;
     }
     const dx = ev.clientX - drag.x,
       dy = ev.clientY - drag.y;
     if (Math.hypot(dx, dy) > 4) drag.moved = true;
+    if (flat && drag.moved && mapBox) {
+      map.x = drag.mx + dx;
+      map.y = drag.my + dy;
+      clampMap();
+      dirty = true;
+    }
     if (!flat && drag.moved) {
       rot = drag.rot + dx * 0.009;
       tilt = Math.max(-1.5, Math.min(1.5, drag.tilt + dy * 0.007));
@@ -397,10 +486,13 @@ function createScene(canvas, choose, filter) {
       hover = null;
       dirty = true;
     },
+    scaleMap,
     view(isFlat, data = null, drawing = null) {
+      const changed = flat !== isFlat || atlas !== data;
       trace = drawing;
       atlas = data;
       flat = isFlat;
+      if (changed) scaleMap(0);
       hover = null;
       dirty = true;
     },

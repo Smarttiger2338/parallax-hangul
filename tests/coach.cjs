@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const { createFeedback } = require('../scripts/models.cjs');
+const { createFeedback, normalizeRecords, planLessonMerge } = require('../scripts/models.cjs');
 
 const html = fs.readFileSync('index.html', 'utf8');
 const code = fs.readFileSync('src/coach.js', 'utf8');
@@ -23,10 +23,28 @@ function open(raw) {
     removeItem: k => data.delete(k),
   };
   const events = {};
-  const element = () => ({ append() {}, setAttribute() {}, replaceChildren() {} });
+  const element = () => ({
+    children: [],
+    append(...items) {
+      this.children.push(...items);
+    },
+    setAttribute() {},
+    replaceChildren() {
+      this.children = [];
+    },
+  });
+  Object.assign(get('mergeChoices'), element());
+  get('mergeDialog').close = () => {
+    get('mergeDialog').open = false;
+  };
   Object.assign(get('lessonList'), element());
   const context = {
-    dialog() {},
+    dialog(id) {
+      get(id).open = true;
+    },
+    normalizeRecords,
+    planLessonMerge,
+    Option: class {},
     lessonPreview() {},
     localStorage,
     createFeedback,
@@ -122,3 +140,32 @@ for (const raw of ['{', 'null', '""', '[{"label":"ㄹ"}]', '']) {
   assert.match(get('lessonHint').textContent, /덮어쓰지/);
 }
 console.log('임시 학습 유지, 손상된 원본 보호, 다른 탭과 실험 설정 변경 확인');
+{
+  const { get, data, localStorage, events, teach } = open();
+  teach();
+  localStorage.full = true;
+  const submit = { preventDefault() {} };
+  get('truth').value = 'ㅇ';
+  get('teachForm').onsubmit(submit);
+  localStorage.full = false;
+  const stored = JSON.parse(data.get(key));
+  const y = x.slice();
+  y[14] = 1;
+  stored.push({ label: 'ㅁ', data: createFeedback('binary', labels).encode(y) });
+  data.set(key, JSON.stringify(stored));
+  events.storage({ key });
+  get('manageLessons').onclick();
+  assert.equal(get('resolveLessons').hidden, false);
+  get('resolveLessons').onclick();
+  assert.equal(get('mergeDialog').open, true);
+  const select = get('mergeChoices').children[0].children[1];
+  select.value = 'right';
+  select.onchange();
+  get('mergeForm').onsubmit(submit);
+  assert.deepEqual(
+    JSON.parse(data.get(key)).map(r => r.label),
+    ['ㅇ', 'ㅁ'],
+  );
+  assert.equal(get('resolveLessons').hidden, true);
+  assert.match(get('backupMessage').textContent, /정답 변경 1개/);
+}

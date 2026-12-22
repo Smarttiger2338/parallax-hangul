@@ -376,6 +376,10 @@ function setupAnalysis() {
       $('testMessage').textContent = '이미 평가용으로 저장한 글씨입니다.';
     else saveTests([...tests, { label, data }], '평가용으로 저장했습니다.');
   };
+  $('retryCommunity').onclick = () => {
+    coach.retryCommunity(taskKind());
+    effects();
+  };
   function effects() {
     const list = $('testList');
     const shown = Math.max(24, list.children.length);
@@ -389,6 +393,13 @@ function setupAnalysis() {
     if (writing && ink && !sampleName) $('testImage').replaceChildren(lessonPreview(ink));
     $('testLabel').placeholder = '정답 · ' + example;
     waiting = models.restoring || (busy && !shared ? '공동 학습 기록 확인 중' : '');
+    $('testConnection').hidden = !error;
+    $('retryCommunity').disabled = !!busy;
+    $('testWarning').textContent = !error
+      ? ''
+      : shared
+        ? '이전 공동 자료로 계산한 임시 결과입니다. 최신 글씨와 중복될 수 있습니다.'
+        : '공동 자료를 확인하지 못했습니다. 중복 글씨가 포함될 수 있어 결과는 임시로 표시합니다.';
     damaged = false;
     $('testRetry').hidden = $('testRecovery').hidden = $('testArchive').hidden = true;
     const old = storedTests;

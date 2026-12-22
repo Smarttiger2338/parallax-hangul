@@ -2268,3 +2268,83 @@ dialog .fine {
   padding-top: 18px;
   font-size: 13px;
 }
+
+#mapTools {
+  display: flex;
+  align-items: center;
+  position: absolute;
+  bottom: 18px;
+  right: 2vw;
+  background: #0e1723;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  z-index: 1;
+}
+#mapTools button {
+  padding: 0;
+  width: 40px;
+  height: 40px;
+  font-size: 20px;
+}
+#mapTools #mapReset {
+  width: 54px;
+  color: var(--a);
+  font: 12px var(--mono);
+}
+#space.panning {
+  touch-action: none;
+  cursor: grab;
+}
+@media (max-width: 1029px) {
+  .flat #hint {
+    display: none;
+  }
+  .flat #atlasLegend {
+    width: calc(100% - 170px);
+  }
+  #mapTools {
+    bottom: 12px;
+    right: 12px;
+  }
+}
+@media (max-width: 600px) {
+  .flat.atlas:not(.blocks) .stage {
+    min-height: 735px;
+  }
+  .flat #atlasLegend {
+    bottom: 10px;
+    left: 10px;
+    gap: 4px 8px;
+  }
+  .flat #mapTools button {
+    width: 36px;
+  }
+}
+#mergeChoices label {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 10px 0;
+}
+#mergeChoices select {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
+  height: 44px;
+}
+#mergeChoices canvas {
+  width: 64px;
+  height: 64px;
+  background: #070b12;
+  border-radius: 8px;
+  image-rendering: pixelated;
+}
+#testConnection {
+  border-left: 3px solid #ffbd7b;
+  margin: 12px 0;
+  padding: 2px 12px 10px;
+  background: #30241c;
+}
+#testConnection p {
+  color: #ffd09b;
+}

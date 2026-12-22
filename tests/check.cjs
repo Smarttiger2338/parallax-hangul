@@ -52,6 +52,13 @@ assert.equal(raster([[[0.1, 0.2]]]), null);
 assert.deepEqual(raster(square), raster(square.map(s => s.map(([x, y]) => [0.25 + x / 2, 0.25 + y / 2]))));
 const saved = [];
 lab.run(fixture, {}, f => saved.push(f));
+for (const [seed, key] of [
+  [2, 'a'],
+  [5, 'b'],
+]) {
+  lab.run(fixture, { mode: 'custom', seed }, ({ e, b }) => assert.deepEqual(b, saved[e][key]));
+}
+console.log('시드 2와 5에서 36회 전체 원본 점수 재현');
 for (const index of [0, 123, 556, 1024]) {
   const preds = lab.classify(saved, lab.probe(index));
   preds.forEach(({ a, b }, j) => {

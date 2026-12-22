@@ -56,12 +56,17 @@ function trainBinary({ fixture, config }, send) {
 }
 
 // 학습 데이터와 모델 구조가 바뀌면 버전도 올린다. 모드별로 마지막 설정 한 벌만 보관한다.
-function trainingKey({ mode, rate, seed }) {
-  return [1, mode, rate, mode === 'custom' ? seed : ''].join('/');
+function trainingKey({ mode, rate, seed }, kind) {
+  const version = kind === 'binary' && mode === 'custom' && (seed === 2 || seed === 5) ? 2 : 1;
+  return [version, mode, rate, mode === 'custom' ? seed : ''].join('/');
 }
 
 function validTraining(kind, rows) {
-  const sized = (x, n) => ArrayBuffer.isView(x) && x.length === n;
+  function valid(x, type, n, min = -Infinity, max = Infinity) {
+    if (!(x instanceof type) || x.length !== n) return false;
+    for (let i = 0; i < n; i++) if (!Number.isFinite(x[i]) || x[i] < min || x[i] > max) return false;
+    return true;
+  }
   return (
     Array.isArray(rows) &&
     rows.length === 36 &&
@@ -69,28 +74,31 @@ function validTraining(kind, rows) {
       if (f?.e !== j) return false;
       if (kind === 'binary')
         return (
-          sized(f.a, 1025) &&
-          sized(f.b, 1025) &&
-          [0, 1].every(i => sized(f.weights?.[i]?.w, 7200) && sized(f.weights?.[i]?.v, 18))
+          valid(f.a, Float64Array, 1025, 0, 1) &&
+          valid(f.b, Float64Array, 1025, 0, 1) &&
+          [0, 1].every(
+            i => valid(f.weights?.[i]?.w, Float64Array, 7200) && valid(f.weights?.[i]?.v, Float64Array, 18),
+          )
         );
       return ['a', 'b'].every(k => {
         const m = f[k],
           t = f.test?.[k];
         return (
-          sized(m?.w, 19200) &&
-          sized(m.v, 2448) &&
-          sized(m.bias, 48) &&
-          sized(m.out, 51) &&
-          sized(t?.winner, 2040) &&
-          sized(t.score, 2040) &&
-          sized(t.target, 2040)
+          valid(m?.w, Float32Array, 19200) &&
+          valid(m.v, Float32Array, 2448) &&
+          valid(m.bias, Float32Array, 48) &&
+          valid(m.out, Float32Array, 51) &&
+          valid(t?.winner, Uint8Array, 2040, 0, 50) &&
+          valid(t.score, Float32Array, 2040, 0, 1) &&
+          valid(t.target, Float32Array, 2040, 0, 1) &&
+          t.target.every((value, i) => value <= t.score[i])
         );
       });
     })
   );
 }
 
-function trainingStore(kind, value) {
+function trainingStore(kind, value, invalidKey) {
   return new Promise(resolve => {
     let expired = false;
     function finish(result) {
@@ -107,9 +115,17 @@ function trainingStore(kind, value) {
         const db = open.result;
         try {
           if (expired) return;
-          const store = db.transaction('frames', value ? 'readwrite' : 'readonly').objectStore('frames');
+          const store = db
+            .transaction('frames', value || invalidKey ? 'readwrite' : 'readonly')
+            .objectStore('frames');
           const request = value ? store.put(value, kind) : store.get(kind);
-          request.onsuccess = () => finish(request.result);
+          request.onsuccess = () => {
+            const saved = request.result;
+            if (invalidKey && saved?.key === invalidKey && !validTraining(kind, saved.rows)) {
+              store.delete(kind);
+              finish();
+            } else finish(saved);
+          };
           request.onerror = () => finish();
         } catch {
           finish();
@@ -125,11 +141,14 @@ function trainingStore(kind, value) {
 
 const trainedModes = new Map();
 async function trainedFrames(kind, config, compute) {
-  const key = trainingKey(config);
+  const key = trainingKey(config, kind);
   const memory = trainedModes.get(kind);
-  if (memory?.key === key) return memory.rows;
-  const saved = await trainingStore(kind);
-  const hit = saved?.key === key && validTraining(kind, saved.rows);
+  if (memory?.key === key) {
+    if (validTraining(kind, memory.rows)) return memory.rows;
+    trainedModes.delete(kind);
+  }
+  const saved = await trainingStore(kind, null, key);
+  const hit = saved?.key === key;
   const rows = hit ? saved.rows : await compute();
   trainedModes.set(kind, { key, rows });
   if (!hit) void trainingStore(kind, { key, rows });

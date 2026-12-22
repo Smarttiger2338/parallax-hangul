@@ -65,13 +65,13 @@ function createPad(canvas, onInput, onStart) {
   let pointer = null,
     pending = false,
     example = null;
-  const undoSample = () => {
+  const undoSample = (restoring = false) => {
     example = null;
     onStart();
-    refresh();
+    refresh(restoring);
   };
 
-  function refresh() {
+  function refresh(restoring = false) {
     pending = false;
     undo.disabled = erase.disabled = (!example && !strokes.length) || pointer !== null;
     undo.querySelector('span').textContent = example ? '내 글씨로' : '한 획 취소';
@@ -89,7 +89,7 @@ function createPad(canvas, onInput, onStart) {
       for (const [x, y] of stroke) ctx.lineTo(x * 720, y * 720);
       ctx.stroke();
     }
-    onInput(visible, example?.label);
+    onInput(visible, example?.label, restoring);
   }
 
   function add(ev) {
@@ -103,7 +103,7 @@ function createPad(canvas, onInput, onStart) {
     if (!last || Math.hypot(last[0] - x, last[1] - y) > 0.0015) stroke.push([x, y]);
     if (!pending) {
       pending = true;
-      requestAnimationFrame(refresh);
+      requestAnimationFrame(() => refresh());
     }
   }
   canvas.onpointerdown = ev => {
@@ -142,8 +142,8 @@ function createPad(canvas, onInput, onStart) {
     strokes.length = 0;
     refresh();
   };
-  return (paths, label) => {
-    if (!paths) return undoSample();
+  return (paths, label, restoring = false) => {
+    if (!paths) return undoSample(restoring);
     const points = paths.flat(),
       xs = points.map(p => p[0]),
       ys = points.map(p => p[1]);
@@ -158,6 +158,6 @@ function createPad(canvas, onInput, onStart) {
         s.map(([x, y]) => [0.5 + (x - (right + left) / 2) * scale, 0.5 + (y - (top + bottom) / 2) * scale]),
       ),
     };
-    refresh();
+    refresh(restoring);
   };
 }

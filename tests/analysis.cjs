@@ -26,6 +26,13 @@ async function checkCache(binary) {
   assert.ok(validTraining('binary', binary));
   assert.ok(!validTraining('jamo', binary));
   assert.ok(!validTraining('binary', binary.slice(1)));
+  const invalid = structuredClone(binary);
+  invalid[0].weights[0].w[0] = NaN;
+  assert.ok(!validTraining('binary', invalid));
+  invalid[0].weights[0].w[0] = 0;
+  invalid[35].b[1024] = 1.001;
+  assert.ok(!validTraining('binary', invalid));
+  assert.notEqual(trainingKey({ ...custom, seed: 5 }, 'binary'), trainingKey({ ...custom, seed: 5 }, 'jamo'));
   let count = 0;
   const compute = () => {
     count++;
@@ -33,6 +40,13 @@ async function checkCache(binary) {
   };
   for (const config of [base, base, custom, custom]) await trainedFrames('binary', config, compute);
   assert.equal(count, 2);
+  const value = binary[5].a[0];
+  binary[5].a[0] = Infinity;
+  await trainedFrames('binary', custom, () => {
+    binary[5].a[0] = value;
+    return compute();
+  });
+  assert.equal(count, 3);
 }
 
 function checkPredictions(kind, labels, classify, image, other, test) {
@@ -144,6 +158,16 @@ async function main() {
   const rows = [];
   jamo.runAtlas({}, f => rows.push(f));
   assert.ok(validTraining('jamo', rows));
+  const winner = rows[4].test.b.winner;
+  const first = winner[0];
+  winner[0] = 51;
+  assert.ok(!validTraining('jamo', rows));
+  winner[0] = first;
+  const output = rows[2].a.out;
+  const prev = output[0];
+  output[0] = Infinity;
+  assert.ok(!validTraining('jamo', rows));
+  output[0] = prev;
   const letters = createAtlas(jamo, rows).subset(-1);
   assert.equal(mistakeList(letters, 35, 'all').ids.length, 23);
   checkPredictions(

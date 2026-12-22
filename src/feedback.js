@@ -175,7 +175,6 @@ function createFeedback(kind, labels, classify, centers = []) {
   };
 }
 
-// 그림이 겹치면 이 브라우저에 저장된 정답을 유지한다.
 function downloadRecords(type, kind, entries) {
   const format = 'parallax-' + type + '-v1';
   const text = JSON.stringify({ format, kind, entries });
@@ -183,16 +182,21 @@ function downloadRecords(type, kind, entries) {
 }
 
 function mergeLessons(json, kind, adapter, labels) {
-  return mergeRecords(json, 'lessons', kind, adapter, labels, adapter.serialize());
+  const incoming = mergeRecords(json, 'lessons', kind, adapter, labels, []);
+  return planLessonMerge(adapter.serialize(), incoming);
 }
 
 function mergeRecords(json, type, kind, adapter, labels, existing) {
   const file = JSON.parse(json);
   if (file?.format !== 'parallax-' + type + '-v1' || !Array.isArray(file.entries)) throw Error('format');
   if (file.kind !== kind) throw Error('mode');
+  return normalizeRecords(file.entries, adapter, labels, existing);
+}
+function normalizeRecords(records, adapter, labels, existing = []) {
+  if (!Array.isArray(records)) throw Error('format');
   const entries = existing.slice(),
     known = new Set(entries.map(e => e.data));
-  for (const entry of file.entries) {
+  for (const entry of records) {
     if (
       !entry ||
       typeof entry.data !== 'string' ||
@@ -207,4 +211,50 @@ function mergeRecords(json, type, kind, adapter, labels, existing) {
     entries.push({ data, label });
   }
   return entries;
+}
+
+// 다른 탭의 저장 순서를 우선한다. 삭제와 정답 변경이 겹치면 양쪽 값을 보여 준다.
+function planLessonMerge(stored, incoming, base = null) {
+  const labels = list => new Map(list.map(({ data, label }) => [data, label]));
+  const current = labels(stored),
+    other = labels(incoming),
+    original = labels(base || []);
+  const conflicts = [],
+    order = new Set([...current.keys(), ...other.keys()]);
+  let duplicates = 0;
+  for (const data of order) {
+    const left = current.get(data),
+      right = other.get(data);
+    if (left === right) {
+      duplicates++;
+      continue;
+    }
+    if (!base && !right) continue;
+    if (base && original.get(data) === right) continue;
+    if (!left && !original.has(data)) current.set(data, right);
+    else conflicts.push({ data, left, right });
+  }
+  function resolve(choices) {
+    const result = new Map(current);
+    for (const { data, right } of conflicts) {
+      if (!choices.has(data)) continue;
+      if (right) result.set(data, right);
+      else result.delete(data);
+    }
+    const entries = [];
+    let added = 0,
+      changed = 0,
+      removed = 0;
+    const before = labels(stored);
+    for (const data of order) {
+      const label = result.get(data);
+      if (label) entries.push({ data, label });
+      if (label === before.get(data)) continue;
+      if (!label) removed++;
+      else if (!before.has(data)) added++;
+      else changed++;
+    }
+    return { entries, added, changed, removed, duplicates, kept: conflicts.length - choices.size };
+  }
+  return { conflicts, resolve };
 }

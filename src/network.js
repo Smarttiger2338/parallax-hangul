@@ -136,7 +136,13 @@ function createLab() {
     const A = model(data),
       B = model(data),
       first = data.orders[0];
-    const second = mode === 'same' ? first : mode === 'custom' ? order(seed) : data.orders[1];
+    // 원본 두 시드는 학습 자료를 만들 때 저장한 순열을 그대로 사용한다.
+    const second =
+      mode === 'same' || (mode === 'custom' && seed === 2)
+        ? first
+        : mode === 'custom' && seed !== 5
+          ? order(seed)
+          : data.orders[1];
     for (let e = 0; e < EPOCHS; e++) {
       A.train(samples, first[e], rate);
       B.train(samples, second[e], rate);

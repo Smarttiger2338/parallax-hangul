@@ -26,9 +26,9 @@ function renderAtlas(view, api) {
   const paint = ['#6894ac', '#62f6dd', '#ff926b', '#dda4ff', '#ff658d'];
   const detailed = single || (block && view.level === 2);
   const tight = W < 745;
-  const left = tight ? 12 : Math.min(214, W * 0.24);
-  const top = tight ? (block ? 215 : 169) : 78,
-    bottom = tight ? 82 : 67;
+  const left = api.mapBox?.x ?? (tight ? 12 : Math.min(214, W * 0.24));
+  const top = api.mapBox?.y ?? (tight ? (block ? 215 : 169) : 78),
+    bottom = api.mapBox?.bottom ?? (tight ? 82 : 67);
   const usableW = W - left - 16,
     usableH = H - top - bottom;
   const centerX = left + usableW / 2,
@@ -67,7 +67,7 @@ function renderAtlas(view, api) {
             y + 4,
             id === glyph % K ? '#fff' : '#b7c8d7',
             'center',
-            Math.min(15, Math.max(10, dy)),
+            Math.min(15, Math.max(9, dy - 2)),
           );
           labelHit(x, y, id);
           if (id === 14 || id === 19 || id === split + 10)

@@ -60,18 +60,28 @@ async function checkEvaluationOrder() {
   const { revision } = manifest.modes.binary;
   const [entry] = JSON.parse(fs.readFileSync(path.join(dir, 'binary-' + revision + '.json')));
   for (const early of [true, false]) {
-    const nodes = {};
+    const nodes = {},
+      events = {};
+    let offline = true;
     const get = id => (nodes[id] ??= {});
     const context = {
       location: { protocol: 'https:' },
       document: { getElementById: get, addEventListener() {} },
-      window: { dispatchEvent() {} },
+      window: {
+        dispatchEvent() {},
+        addEventListener(name, fn) {
+          events[name] = fn;
+        },
+      },
       createFeedback,
       AbortSignal,
       Event,
       setInterval() {},
       lessonCount: String,
-      fetch: async url => ({ ok: true, json: async () => (url.includes('index.json') ? manifest : [entry]) }),
+      fetch: async url => ({
+        ok: !offline,
+        json: async () => (url.includes('index.json') ? manifest : [entry]),
+      }),
     };
     const create = require('node:vm').runInNewContext(
       fs.readFileSync('src/community.js', 'utf8') + '\ncreateCommunity;',
@@ -89,6 +99,11 @@ async function checkEvaluationOrder() {
     if (!early) off();
     community.snapshot('binary', true);
     await new Promise(setImmediate);
+    assert.equal(community.snapshot('binary').error, true);
+    offline = false;
+    events.online();
+    await new Promise(setImmediate);
+    assert.equal(community.snapshot('binary').error, false);
     const { shared, enabled } = community.snapshot('binary');
     assert.equal(enabled, false);
     assert.equal(community.select('binary'), null);

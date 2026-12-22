@@ -16,7 +16,7 @@
     />
     <meta property="og:type" content="website" />
     <link rel="icon" href="src/icon.svg?v=2" type="image/svg+xml" />
-    <link rel="stylesheet" href="src/style.css?v=4" />
+    <link rel="stylesheet" href="src/style.css?v=5" />
     <link rel="stylesheet" href="src/lab.css?v=4" />
   </head>
   <body>
@@ -256,6 +256,11 @@
               <svg><use href="#reset" /></svg>
             </button>
           </div>
+          <div id="mapTools" hidden role="group" aria-label="단면 크기">
+            <button id="mapOut" aria-label="단면 축소" title="단면 축소">−</button>
+            <button id="mapReset" aria-label="단면 크기 초기화" title="전체 단면 보기">100%</button>
+            <button id="mapIn" aria-label="단면 확대" title="단면 확대">+</button>
+          </div>
           <div id="hint">드래그로 회전 · 스크롤로 확대 · 점 선택</div>
         </div>
         <aside>
@@ -472,6 +477,10 @@
           </div>
           <button id="testRetry" class="action border" hidden>평가 기록 다시 읽기</button>
           <p id="testSummary"></p>
+          <div id="testConnection" hidden>
+            <p id="testWarning" role="status"></p>
+            <button class="border" id="retryCommunity">공동 자료 다시 확인</button>
+          </div>
           <div class="scoreArea">
             <div id="testProgress" role="status"></div>
             <table id="testTable">
@@ -604,6 +613,7 @@
           백업과 삭제는 내 학습 기록에만 적용됩니다. 공유를 중단하려면 GitHub에서 제출한 이슈를 닫으세요.
         </p>
         <div id="storageWarning" role="alert"></div>
+        <button id="resolveLessons" class="border action" hidden>다른 탭과 기록 비교</button>
         <button id="retrySave" class="border" hidden>다시 시도</button>
         <button id="rawBackup" class="border" hidden>원본 내려받기</button>
         <button id="recoverLessons" class="border" hidden></button>
@@ -612,6 +622,20 @@
         <button id="moreLessons" class="action border" hidden>학습 기록 더 보기</button>
         <button id="removeAll" class="action border" hidden></button>
       </div>
+    </dialog>
+    <dialog id="mergeDialog" aria-labelledby="mergeTitle">
+      <div class="row">
+        <h2 id="mergeTitle">학습 기록 합치기</h2>
+        <button class="dismiss" aria-label="닫기">
+          <svg><use href="#close" /></svg>
+        </button>
+      </div>
+      <p id="mergeSummary"></p>
+      <form id="mergeForm">
+        <div id="mergeChoices"></div>
+        <p id="mergeNote" role="status"></p>
+        <button class="action" type="submit">선택한 내용으로 합치기</button>
+      </form>
     </dialog>
     <dialog id="blockExamples">
       <div class="row">
@@ -746,8 +770,8 @@
           </select>
         </label>
         <p>
-          자모 51종과 ㅁ · ㅇ 실험에 모두 적용됩니다. 자모 51종은 선택한 학습률에서 시작해 마지막 회차까지 ¼로
-          줄입니다.
+          시드 2는 모델 A, 5는 원본 모델 B의 학습 순서를 재현합니다. 설정은 자모 51종과 ㅁ · ㅇ 실험에 모두
+          적용됩니다. 자모 51종은 선택한 학습률에서 시작해 마지막 회차까지 ¼로 줄입니다.
         </p>
         <button class="action">두 모델 다시 학습</button>
       </form>
@@ -763,25 +787,25 @@
       <button id="csv" class="border action">전체 판정 기록 저장 · CSV</button>
     </dialog>
     <script src="src/fixture.js?v=3"></script>
-    <script src="src/network.js?v=4"></script>
-    <script src="src/scene.js?v=4"></script>
-    <script src="src/ink.js?v=3"></script>
+    <script src="src/network.js?v=5"></script>
+    <script src="src/scene.js?v=5"></script>
+    <script src="src/ink.js?v=4"></script>
     <script src="src/jamo.js?v=4"></script>
     <script src="src/atlas.js?v=3"></script>
-    <script src="src/atlas-view.js?v=4"></script>
+    <script src="src/atlas-view.js?v=5"></script>
     <script src="src/syllables.js?v=4"></script>
     <script src="src/checkpoints.js?v=4"></script>
     <script src="src/block-atlas.js?v=5"></script>
     <script src="src/block-map.js?v=3"></script>
     <script src="src/ink-view.js?v=3"></script>
-    <script src="src/feedback.js?v=7"></script>
+    <script src="src/feedback.js?v=8"></script>
     <script src="src/restore.js?v=1"></script>
     <script src="src/contribution.js?v=3"></script>
-    <script src="src/community.js?v=8"></script>
-    <script src="src/coach.js?v=8"></script>
-    <script src="src/training.js?v=4"></script>
+    <script src="src/community.js?v=9"></script>
+    <script src="src/coach.js?v=9"></script>
+    <script src="src/training.js?v=5"></script>
     <script src="src/analysis.js?v=2"></script>
-    <script src="src/lab.js?v=4"></script>
-    <script src="src/app.js?v=9"></script>
+    <script src="src/lab.js?v=5"></script>
+    <script src="src/app.js?v=10"></script>
   </body>
 </html>

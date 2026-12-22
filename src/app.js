@@ -89,12 +89,16 @@ for (const [id, set] of [
   Array.from(set).forEach((c, k) => $(id).append(new Option(c, k)));
 }
 
+function setLookup(value) {
+  $('lookup').setCustomValidity('');
+  $('lookup').value = value;
+}
 function changeBlocks(l, v = -1, i = null) {
   stop();
   $('initial').value = l;
   $('medial').value = v;
   $('medial').disabled = l < 0;
-  $('lookup').value = i === null ? '' : blocks.labels[i];
+  setLookup(i === null ? '' : blocks.labels[i]);
   view = blockView = blockAtlas.subset(l, v);
   const f = view.frames[epoch];
   glyph = blockGlyph = i ?? f.diff[0] ?? f.misses[0] ?? view.indices[0];
@@ -344,8 +348,11 @@ function taskKind() {
   return isMulticlass ? 'jamo' : 'binary';
 }
 
-function refreshInk() {
+function rasterize() {
   ink = blockMode ? blocks.pixels(paths) : rasterInk(paths, isMulticlass ? 0.79 : 1.15);
+}
+
+function refreshInk() {
   experimentTime = new Date().toISOString();
   coach.visible(writing);
   results = writing && view ? coach.classify(taskKind(), ink, sampleName) : null;
@@ -359,11 +366,15 @@ function refreshInk() {
 }
 const showSample = createPad(
   $('ink'),
-  (strokes, name) => {
+  (strokes, name, restoring) => {
+    const changedExample = sampleName !== (name || '');
     coach.clearReport();
     paths = strokes;
     sampleName = name || '';
+    if (restoring) return;
+    rasterize();
     refreshInk();
+    if (writing && changedExample) syncAddress(false, true);
     if (writing) draw();
   },
   stop,
@@ -491,7 +502,7 @@ function select(j, i) {
   glyph = i;
   if (blockMode) {
     blockGlyph = i;
-    if (view.level === 2) $('lookup').value = blocks.labels[i];
+    if (view.level === 2) setLookup(blocks.labels[i]);
   } else if (inAtlas()) letterGlyph = i;
   else if (!isMulticlass) binaryGlyph = i;
   draw();
@@ -596,6 +607,7 @@ function updateChartLabels() {
 
 function setView(mode) {
   stop();
+  rasterize();
   if (mode === 'trace' && !ink) mode = 'write';
   tracking = mode === 'trace';
   flat = mode === 'map';
@@ -627,6 +639,8 @@ function setView(mode) {
   $('studio').hidden = !writing || tracking;
   for (const v of ['map', 'vol', 'write', 'trace']) $(v).setAttribute('aria-pressed', mode === v);
   document.querySelector('.tools').hidden = flat || (writing && !tracking);
+  $('mapTools').hidden = !flat;
+  document.querySelector('main').classList.toggle('flat', flat);
   const title = inkTitle();
   $('traceTitle').textContent = title;
   scene.view(flat, inAtlas() ? view : null, tracking && results ? inkTrace(paths, results, title) : null);
@@ -683,7 +697,14 @@ async function switchTask(all, syllables = false, mode = currentView(), target =
   if (blockMode) blockEpoch = epoch;
   else if (isMulticlass) letterEpoch = epoch;
   else binaryEpoch = epoch;
-  if (sampleName && (all !== isMulticlass || syllables !== blockMode)) showSample(null);
+  const nextExample = target?.example || '';
+  if (target || all !== isMulticlass || syllables !== blockMode) {
+    if (sampleName) showSample(null, '', true);
+    if (all && nextExample) {
+      const id = syllables ? blocks.index(nextExample) : jamo.labels.indexOf(nextExample);
+      if (id >= 0) showSample((syllables ? blocks : jamo).outline(id), nextExample, true);
+    }
+  }
   blockMode = syllables;
   isMulticlass = all;
   record = null;
@@ -720,6 +741,7 @@ function syncAddress(push = false, keepURL = false) {
     all: isMulticlass,
     syllables: blockMode,
     mode: currentView(),
+    example: sampleName,
     epoch,
     id: glyph,
     group: filterIndex,
@@ -750,6 +772,10 @@ for (const id of ['map', 'write', 'trace']) $(id).onclick = () => chooseView(id)
 $('vol').onclick = () => chooseView(writing && !tracking && results ? 'trace' : 'vol');
 $('traceOpen').onclick = () => chooseView('trace');
 
+$('mapIn').onclick = () => scene.scaleMap(1.5);
+$('mapOut').onclick = () => scene.scaleMap(1 / 1.5);
+$('mapReset').onclick = () => scene.scaleMap(0);
+
 function setRotation(value) {
   rotating = value;
   scene.spin(value);
@@ -773,6 +799,7 @@ document.addEventListener('keydown', ev => {
     $('undo').click();
     return;
   }
+  if (ev.defaultPrevented) return;
   if (ev.key === 'ArrowLeft') select(Math.max(0, epoch - 1), glyph);
   if (ev.key === 'ArrowRight') select(Math.min(35, epoch + 1), glyph);
   if (ev.key === ' ') {
@@ -879,7 +906,7 @@ function exportContext() {
           community_count: 0,
           community_revision: '',
         };
-  const version = blockMode ? blockWeightsVersion : trainingKey(config).split('/')[0];
+  const version = blockMode ? blockWeightsVersion : trainingKey(config, kind).split('/')[0];
   return {
     experiment_at: experimentTime,
     model_version: kind + '-v' + version,
@@ -1131,7 +1158,7 @@ function restoreBlockSelection({ id, level }) {
   $('initial').value = l;
   $('medial').disabled = l < 0;
   $('medial').value = v;
-  $('lookup').value = level === 2 ? blocks.labels[blockGlyph] : '';
+  setLookup(level === 2 ? blocks.labels[blockGlyph] : '');
 }
 
 async function start() {
@@ -1151,7 +1178,11 @@ let navigation = start();
 function followAddress() {
   const url = location.href;
   const saved = history.state?.url === url ? history.state.parallax : null;
-  if (lastAddress === url && (!saved || currentView() === saved.mode)) return;
+  if (
+    lastAddress === url &&
+    (!saved || (currentView() === saved.mode && (saved.example || '') === sampleName))
+  )
+    return;
   // 해시만 바꾼 링크는 이전 모드의 쿼리를 물려받지 않는다.
   const fragmentOnly = !saved && new URL(lastAddress).search === location.search;
   const target = saved ?? readAddress(fragmentOnly ? { hash: location.hash, search: '' } : location);
