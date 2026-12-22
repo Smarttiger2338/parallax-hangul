@@ -141,6 +141,7 @@ Node.js 22 이상에서 프로젝트 폴더의 테스트를 실행할 수 있습
 ```sh
 node tests/blocks.cjs
 node tests/feedback.cjs
+node tests/backup.cjs
 node tests/ink-view.cjs
 node tests/atlas.cjs
 node tests/atlas.cjs same

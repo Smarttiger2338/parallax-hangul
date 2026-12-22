@@ -237,7 +237,7 @@ main:not(.drawing) h1{display:none}
 @media(min-width:801px) and (max-width:1010px){
  .atlas .intro{top:17px;left:12px}
  .atlas .switch{top:17px;right:12px}
- .atlas .intro .meta{display:none}
+ .atlas .intro #modeText{display:none}
  #atlasLegend{left:12px}
 }
 @media(max-width:1029px){
@@ -452,10 +452,15 @@ dialog .tip{background:#112d32;color:#c3ede9;padding:12px 15px;border-radius:10p
   .penTools button{min-height:38px}
   .tracking .traceKey{margin:6px 0}
   #coach [role=status]:empty{display:none}
+}
+@media(max-width:1050px){
   #coach:not(:has(#lessonResult:not([hidden]),#lessonMessage:not([hidden]))) #lessonHint{grid-row:1/3;grid-column:2;align-self:center;margin:0 4px;font-size:12px}
   #coach:not(:has(#lessonResult:not([hidden]),#lessonMessage:not([hidden]))) [role=status]{display:none}
   #coach:not(:has(#lessonResult:not([hidden]),#lessonMessage:not([hidden]))) #applyWrap{grid-column:2;grid-row:3}
   #coach{min-height:125px;align-content:center}
+  #lessonResult>div+div{white-space:normal}
+  .atlas #amount{display:block}
+  .atlas #modeText{display:none}
 }
 @media(max-width:600px){
   .atlas .intro,.tracking .intro{top:53px;left:12px}
