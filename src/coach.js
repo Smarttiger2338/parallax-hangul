@@ -59,7 +59,12 @@ function createCoach({ tasks, redraw, format, custom }) {
       state.adapter.restore(entries);
       return true;
     }
-    const job = { entries, action, message, mergeSource, controller: new AbortController(), done: 0 };
+    // 정답은 모델 계산과 독립적이다. 화면을 나가거나 설정을 바꿔도 수정 내용을 잃지 않게 먼저 저장한다.
+    if (action === 'edit') {
+      save(state, mergeSource, entries);
+      action = 'train';
+    }
+    const job = { entries, action, message, controller: new AbortController(), done: 0 };
     state.job = job;
     const progress = n => {
       if (state.job !== job) return;
@@ -72,12 +77,13 @@ function createCoach({ tasks, redraw, format, custom }) {
         adapter => {
           if (state.job !== job) return;
           state.adapter = adapter;
-          if (action === 'edit') save(state, mergeSource);
+          state.failed = null;
         },
         () => {
           if (state.job !== job) return;
-          if (action === 'read') state.problem = 'corrupt';
-          job.message = '학습 기록을 복원하지 못했습니다. 기존 기록을 유지합니다.';
+          if (action === 'read') protect(state, state.raw);
+          else state.failed = entries;
+          job.message = '학습 기록을 적용하지 못했습니다. 내 학습 기록에서 다시 시도하세요.';
         },
       )
       .finally(() => {
@@ -103,7 +109,7 @@ function createCoach({ tasks, redraw, format, custom }) {
     if (!state) {
       const { labels, classify } = tasks[kind];
       const adapter = createFeedback(kind, labels, classify);
-      state = { adapter, key: prefix + kind, kind, applied: true, pending: false };
+      state = { adapter, key: prefix + kind, kind, applied: true, pending: false, originals: new Set() };
       cache.set(kind, state);
       read(state);
     } else if (state.reload) {
@@ -117,16 +123,52 @@ function createCoach({ tasks, redraw, format, custom }) {
       state.retrain = false;
       rebuild(
         state,
-        interrupted?.entries ?? state.adapter.serialize(),
+        interrupted?.entries ?? state.failed ?? state.adapter.serialize(),
         interrupted?.action ?? 'train',
         interrupted?.message,
-        interrupted?.mergeSource,
       );
     }
     return state;
   }
 
+  function protect(state, raw) {
+    if (typeof raw === 'string') state.originals.add(raw);
+    state.problem = 'corrupt';
+  }
+
+  function decodeRecords(state, raw) {
+    return normalizeRecords(raw === null ? [] : JSON.parse(raw), state.adapter, tasks[state.kind].labels);
+  }
+
+  function conflict(state) {
+    state.problem = 'conflict';
+    state.badRemote = undefined;
+    try {
+      const raw = localStorage.getItem(state.key);
+      try {
+        decodeRecords(state, raw);
+      } catch {
+        state.originals.add(raw);
+        state.badRemote = raw;
+      }
+    } catch {
+      // 저장 권한이 돌아오면 비교할 때 다시 읽는다.
+    }
+  }
+
+  function archive(state) {
+    for (const raw of state.originals) {
+      let stamp = Date.now();
+      const prefix = state.key + '.original.';
+      while (localStorage.getItem(prefix + stamp) !== null) stamp++;
+      localStorage.setItem(prefix + stamp, raw);
+      state.archived = raw;
+      state.originals.delete(raw);
+    }
+  }
+
   function read(state) {
+    state.failed = null;
     try {
       state.raw = localStorage.getItem(state.key);
     } catch {
@@ -146,26 +188,26 @@ function createCoach({ tasks, redraw, format, custom }) {
       state.problem = null;
       state.retrain = false;
     } catch {
-      state.problem = 'corrupt';
+      protect(state, state.raw);
     }
   }
 
-  function save(state = current, mergeSource) {
+  function save(state = current, mergeSource, entries = state.adapter.serialize()) {
     if (mergeSource) {
       state.raw = mergeSource.raw;
       state.problem = null;
     }
-    const { adapter, key } = state;
+    const { key } = state;
     state.pending = true;
     if (['corrupt', 'conflict'].includes(state.problem)) return;
     try {
       const raw = localStorage.getItem(key);
       if (state.problem === 'read' && raw === null) state.raw = null;
       if (raw !== state.raw) {
-        state.problem = 'conflict';
+        conflict(state);
         return;
       }
-      const next = adapter.count ? JSON.stringify(adapter.serialize()) : null;
+      const next = entries.length ? JSON.stringify(entries) : null;
       if (next === null) localStorage.removeItem(key);
       else localStorage.setItem(key, next);
       state.raw = next;
@@ -184,12 +226,20 @@ function createCoach({ tasks, redraw, format, custom }) {
     write: '저장에 실패했습니다. 저장 공간을 확인한 뒤 다시 시도하세요.',
   };
   function warning() {
-    return (current.pending ? '변경 사항은 이 탭에만 있습니다. ' : '') + (warnings[current.problem] || '');
+    const damaged = current.originals.size && current.problem !== 'corrupt';
+    return (
+      (current.pending ? '변경 사항은 이 탭에만 있습니다. ' : '') +
+      (damaged ? warnings.corrupt + ' ' : '') +
+      (current.badRemote !== undefined
+        ? '다른 탭의 기록이 손상되어 합칠 수 없습니다. 원본을 보관한 뒤 이 탭의 기록으로 복구할 수 있습니다.'
+        : warnings[current.problem] || '') +
+      (current.failed ? ' 학습 기록을 적용하지 못했습니다. 다시 시도하세요.' : '')
+    );
   }
 
   function controls() {
     const { adapter, kind, applied, problem } = current;
-    const enabled = !!rows && !isExample && !current.job;
+    const enabled = !!rows && !isExample && !current.job && !current.failed;
     get('manageLessons').disabled = !!current.job;
     get('chooseLesson').disabled = !!current.job || !adapter.count;
     apply.disabled = !!current.job;
@@ -205,7 +255,7 @@ function createCoach({ tasks, redraw, format, custom }) {
       : '공유할 글씨 없음';
     const hint = get('lessonHint');
     if (current.job) hint.textContent = '복원이 끝나면 판정을 갱신합니다.';
-    else if (problem) hint.textContent = warning();
+    else if (problem || current.failed) hint.textContent = warning();
     else if (isExample) hint.textContent = '직접 쓴 글씨만 학습할 수 있습니다.';
     else hint.textContent = '내 학습 기록은 이 브라우저에만 저장됩니다.';
   }
@@ -243,7 +293,7 @@ function createCoach({ tasks, redraw, format, custom }) {
   input.oninput = () => status();
   get('teachForm').onsubmit = ev => {
     ev.preventDefault();
-    if (!active || !rows || isExample || current.job) return;
+    if (!active || !rows || isExample || current.job || current.failed) return;
     const label = input.value.trim().normalize('NFC'),
       task = tasks[current.kind];
     if (!task.labels.includes(label)) {
@@ -284,7 +334,7 @@ function createCoach({ tasks, redraw, format, custom }) {
   };
 
   function showHistory() {
-    const records = current.adapter.serialize(),
+    const records = current.failed ?? current.adapter.serialize(),
       list = get('lessonList');
     const shown = Math.max(48, list.children.length);
     const offset = list.scrollTop;
@@ -292,19 +342,31 @@ function createCoach({ tasks, redraw, format, custom }) {
     get('lessonScope').textContent = tasks[current.kind].name + ' · ' + lessonCount(records.length);
     get('noLessons').hidden = !!records.length || !!current.problem;
     get('storageWarning').textContent = warning();
-    get('rawBackup').hidden = current.problem !== 'corrupt' && current.archived === undefined;
-    get('recoverLessons').hidden = current.problem !== 'corrupt';
-    get('resolveLessons').hidden = current.problem !== 'conflict';
-    get('retrySave').hidden = !['write', 'read'].includes(current.problem);
-    get('recoverLessons').textContent = '손상된 원본 보관 후 현재 기록 저장';
-    get('recoverLessons').onclick = () => {
-      get('recoverLessons').textContent = '한 번 더 누르면 원본을 별도 보관하고 저장합니다';
-      get('recoverLessons').onclick = () => {
+    const damaged = current.originals.size > 0;
+    const compare = current.problem === 'conflict' && current.badRemote === undefined;
+    get('rawBackup').hidden = !damaged && current.archived === undefined;
+    get('recoverLessons').hidden = !damaged || !!current.failed;
+    get('resolveLessons').hidden = !compare || damaged || !!current.failed;
+    get('retrySave').hidden = !current.failed && !['write', 'read'].includes(current.problem);
+    const recover = get('recoverLessons');
+    recover.textContent = compare
+      ? '다른 탭과 기록 비교 · 합칠 때 손상된 원본 보관'
+      : '손상된 원본 보관 후 현재 기록 저장';
+    recover.onclick = () => {
+      if (compare) return compareRecords();
+      const expected = current.badRemote ?? current.raw;
+      recover.textContent = '한 번 더 누르면 원본을 별도 보관하고 저장합니다';
+      recover.onclick = () => {
         try {
-          localStorage.setItem(current.key + '.original.' + Date.now(), current.raw);
-          current.archived = current.raw;
-          current.problem = null;
-          save();
+          if (localStorage.getItem(current.key) !== expected) {
+            conflict(current);
+            showHistory();
+            get('backupMessage').textContent = '저장된 기록이 바뀌었습니다. 다시 확인하세요.';
+            return;
+          }
+          archive(current);
+          current.badRemote = undefined;
+          save(current, { raw: expected });
           status();
           redraw();
           showHistory();
@@ -315,6 +377,9 @@ function createCoach({ tasks, redraw, format, custom }) {
         }
       };
     };
+    get('restore').disabled = !!current.failed;
+    list.inert = !!current.failed;
+    get('removeAll').disabled = !!current.failed;
     get('backup').disabled = !records.length;
     get('removeAll').hidden = !records.length;
     get('removeAll').textContent = '이 모드의 내 학습 기록 모두 지우기';
@@ -408,7 +473,11 @@ function createCoach({ tasks, redraw, format, custom }) {
     dialog('lessons');
   };
   get('retrySave').onclick = () => {
-    if (current.pending) save();
+    if (current.failed) {
+      const entries = current.failed;
+      current.failed = null;
+      rebuild(current, entries, 'train');
+    } else if (current.pending) save();
     else read(current);
     if (!current.problem && !current.job)
       get('backupMessage').textContent = '브라우저에 저장된 기록을 확인했습니다.';
@@ -418,12 +487,14 @@ function createCoach({ tasks, redraw, format, custom }) {
   };
   get('rawBackup').onclick = () =>
     download(
-      new Blob([current.problem === 'corrupt' ? current.raw : current.archived], { type: 'text/plain' }),
+      new Blob([current.badRemote ?? current.originals.values().next().value ?? current.archived], {
+        type: 'text/plain',
+      }),
       current.kind + '-original.txt',
     );
   get('backup').onclick = () => {
     const { kind, adapter } = current;
-    downloadRecords('lessons', kind, adapter.serialize());
+    downloadRecords('lessons', kind, current.failed ?? adapter.serialize());
   };
   function mergeHistory(state, plan, remote) {
     const { adapter, key } = state;
@@ -440,6 +511,14 @@ function createCoach({ tasks, redraw, format, custom }) {
           }
         } catch {
           output.textContent = '저장된 기록을 읽지 못했습니다. 이 탭의 기록을 먼저 백업하세요.';
+          return;
+        }
+      }
+      if (fromTab && state.originals.size) {
+        try {
+          archive(state);
+        } catch {
+          output.textContent = '손상된 원본을 보관할 공간이 부족해 합치지 않았습니다.';
           return;
         }
       }
@@ -469,19 +548,25 @@ function createCoach({ tasks, redraw, format, custom }) {
       if (state.pending) output.textContent += ' 현재 탭에서만 적용됩니다.';
     });
   }
-  get('resolveLessons').onclick = () => {
+  function compareRecords() {
     if (current.problem !== 'conflict' || current.job) return;
     try {
-      const { kind, adapter, key } = current;
-      const raw = localStorage.getItem(key);
-      const decode = text =>
-        normalizeRecords(text == null ? [] : JSON.parse(text), adapter, tasks[kind].labels);
-      const plan = planLessonMerge(decode(raw), adapter.serialize(), decode(current.raw));
+      const raw = localStorage.getItem(current.key);
+      const stored = decodeRecords(current, raw);
+      // 손상된 이전 원본에서는 삭제 여부를 판단할 수 없어 두 목록의 글씨를 모두 보존한다.
+      const base =
+        current.originals.has(current.raw) || current.raw === undefined
+          ? null
+          : decodeRecords(current, current.raw);
+      const plan = planLessonMerge(stored, current.adapter.serialize(), base);
       mergeHistory(current, plan, { raw });
     } catch {
+      conflict(current);
+      showHistory();
       get('backupMessage').textContent = '기록을 비교할 수 없습니다. 이 탭의 기록을 먼저 백업하세요.';
     }
-  };
+  }
+  get('resolveLessons').onclick = compareRecords;
   get('restore').onclick = () => get('lessonFile').click();
   get('lessonFile').onchange = async ev => {
     const [file] = ev.target.files;
@@ -515,8 +600,8 @@ function createCoach({ tasks, redraw, format, custom }) {
     }
     for (const state of cache.values()) {
       if (ev.key && ev.key !== state.key) continue;
-      if (state.pending || state.job?.action === 'edit' || state.interrupted?.action === 'edit') {
-        state.problem = 'conflict';
+      if (state.pending || state.originals.size) {
+        conflict(state);
       } else {
         state.job?.controller.abort();
         state.job = state.interrupted = null;
@@ -552,7 +637,7 @@ function createCoach({ tasks, redraw, format, custom }) {
       const { classify, labels, example, error } = tasks[kind];
       return {
         personal: state.adapter,
-        personalProblem: state.problem || null,
+        personalProblem: state.originals.size || state.failed ? 'corrupt' : state.problem || null,
         restoring: progressText(state),
         classify,
         labels,

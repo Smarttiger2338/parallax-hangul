@@ -46,6 +46,15 @@ function open(raw) {
     get('editTest').open = false;
   };
   const context = {
+    AbortController,
+    Event,
+    async restoreFeedback(kind, task, entries, progress, signal) {
+      await new Promise(setImmediate);
+      signal.throwIfAborted();
+      const adapter = createFeedback(kind, task.labels, task.classify);
+      adapter.restore(entries);
+      return adapter;
+    },
     dialog(id) {
       get(id).open = true;
     },
@@ -59,6 +68,7 @@ function open(raw) {
     createFeedback,
     document: { getElementById: get, createElement: element },
     window: {
+      dispatchEvent() {},
       addEventListener(name, fn) {
         events[name] = fn;
       },
@@ -67,6 +77,7 @@ function open(raw) {
     createCommunity: () => ({
       select() {},
       invalidate() {},
+      hide() {},
       snapshot: () => ({ enabled: true, shared: { count: 1 }, revision: '1234' }),
     }),
   };
@@ -207,3 +218,87 @@ console.log('임시 학습 유지, 손상된 원본 보호, 다른 탭과 실험
   assert.deepEqual(JSON.parse(data.get(key)), entries.slice(1));
   assert.match(get('backupMessage').textContent, /바뀌었습니다/);
 }
+
+const encoder = createFeedback('binary', labels);
+const sample = { data: encoder.encode(x), label: 'ㅇ' };
+const submit = { preventDefault() {} };
+{
+  const { data, events, get, teach, localStorage } = open('{');
+  teach();
+  data.set(key, JSON.stringify([sample]));
+  events.storage({ key });
+  get('manageLessons').onclick();
+  for (const id of ['rawBackup', 'recoverLessons']) assert.equal(get(id).hidden, false);
+  assert.match(get('recoverLessons').textContent, /다른 탭과 기록 비교/);
+  get('recoverLessons').onclick();
+  assert.equal(get('mergeDialog').open, true);
+  const choose = () => {
+    const select = get('mergeChoices').children[0].children[1];
+    select.value = 'ㅁ';
+    select.onchange();
+    get('mergeForm').onsubmit(submit);
+  };
+  localStorage.full = true;
+  choose();
+  assert.deepEqual(JSON.parse(data.get(key)), [sample]);
+  assert.equal(get('rawBackup').hidden, false);
+  localStorage.full = false;
+  get('recoverLessons').onclick();
+  choose();
+  assert.equal(JSON.parse(data.get(key))[0].label, 'ㅁ');
+  assert.equal([...data].find(([k]) => k.startsWith(key + '.original.'))[1], '{');
+}
+{
+  const { data, events, get, teach, localStorage } = open(JSON.stringify([sample]));
+  localStorage.full = true;
+  teach();
+  localStorage.full = false;
+  data.set(key, 'broken');
+  events.storage({ key });
+  get('manageLessons').onclick();
+  assert.equal(get('recoverLessons').hidden, false);
+  assert.equal(get('rawBackup').hidden, false);
+  get('recoverLessons').onclick();
+  data.set(key, JSON.stringify([sample]));
+  get('recoverLessons').onclick();
+  assert.deepEqual(JSON.parse(data.get(key)), [sample]);
+  assert.match(get('recoverLessons').textContent, /다른 탭과 기록 비교/);
+  data.set(key, 'broken');
+  events.storage({ key });
+  get('recoverLessons').onclick();
+  get('recoverLessons').onclick();
+  assert.equal(JSON.parse(data.get(key))[0].label, 'ㅁ');
+  assert.equal([...data].find(([k]) => k.startsWith(key + '.original.'))[1], 'broken');
+}
+
+async function checkInterruptedEdit() {
+  const records = Array.from({ length: 12 }, (_, i) => {
+    const p = new Float64Array(400);
+    p[12 + i] = 1;
+    return { data: encoder.encode(p), label: 'ㅁ' };
+  });
+  const { coach, get, data, redraw } = open(JSON.stringify(records));
+  const settle = () => new Promise(setImmediate);
+  await settle();
+  get('manageLessons').onclick();
+  get('lessonList').children[0].children[2].onclick();
+  get('editLabel').value = 'ㅇ';
+  get('editTestForm').onsubmit(submit);
+  assert.equal(coach.restoring, true);
+  records.at(-1).label = 'ㅇ';
+  assert.deepEqual(JSON.parse(data.get(key)), records);
+  get('lessons').open = false;
+  coach.visible(false);
+  coach.invalidate();
+  await settle();
+  assert.deepEqual(JSON.parse(data.get(key)), records);
+  redraw();
+  await settle();
+  assert.equal(coach.restoring, false);
+  assert.equal(coach.evaluation('binary').personal.serialize().at(-1).label, 'ㅇ');
+  console.log('설정 변경 전 편집 저장과 손상 원본·다른 탭 충돌 복구 확인');
+}
+checkInterruptedEdit().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

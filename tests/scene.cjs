@@ -3,7 +3,8 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 // 실제 단면의 좌표 변환과 클릭 판정을 함께 검사한다.
-let frame, saved, selected;
+let frame, saved, selected, resize;
+const screen = { innerWidth: 1280 };
 const context = new Proxy(
   {
     createRadialGradient: () => ({ addColorStop() {} }),
@@ -22,11 +23,15 @@ const canvas = {
 };
 const create = vm.runInNewContext(fs.readFileSync('src/scene.js', 'utf8') + '\ncreateScene;', {
   devicePixelRatio: 1,
-  window: { innerWidth: 1280 },
-  document: { createElement: () => canvas, getElementById: () => ({}) },
+  window: screen,
+  document: {
+    createElement: () => canvas,
+    getElementById: () => ({}),
+    querySelector: () => ({ getBoundingClientRect: () => ({ bottom: 188 }) }),
+  },
   ResizeObserver: class {
     constructor(update) {
-      this.observe = update;
+      this.observe = resize = update;
     }
   },
   requestAnimationFrame: callback => {
@@ -77,6 +82,17 @@ scene.select(0, 1);
 scene.restoreMap(saved);
 click(shifted, 1);
 assert.deepEqual(scene.mapState(), saved);
+scene.scaleMap(2.25);
+screen.innerWidth = canvas.clientWidth = 390;
+canvas.clientHeight = 700;
+resize();
+assert.equal(saved.scale, 5.0625);
+click({ clientX: 12 + (390 - 12) / 2, clientY: 200 + (700 - 200 - 85) / 2 }, 1);
+screen.innerWidth = 1280;
+canvas.clientWidth = 950;
+canvas.clientHeight = 600;
+resize();
+click(center, 1);
 scene.scaleMap(0);
 assert.equal(saved.scale, 1);
 console.log('확대, 선택 글자 이동, 단면 위치 복원과 클릭 좌표 확인');

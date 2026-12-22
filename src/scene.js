@@ -489,6 +489,12 @@ function createScene(canvas, choose, filter, saveMap) {
     { passive: false },
   );
   new ResizeObserver(() => {
+    const recenter =
+      flat &&
+      map.scale > 1 &&
+      mapBox &&
+      !pendingMap &&
+      (W !== canvas.clientWidth || H !== canvas.clientHeight);
     W = canvas.clientWidth;
     H = canvas.clientHeight;
     dpr = Math.min(2, devicePixelRatio || 1);
@@ -496,6 +502,13 @@ function createScene(canvas, choose, filter, saveMap) {
     canvas.height = H * dpr;
     dirty = true;
     hover = null;
+    if (recenter && W && H) {
+      // 가로·세로 전환 뒤 새 배치에서 선택한 점의 좌표를 다시 구한다.
+      drag = null;
+      mapBox = null;
+      centerSelection();
+      saveMap();
+    }
   }).observe(canvas);
 
   function tick(now) {

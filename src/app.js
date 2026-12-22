@@ -56,6 +56,8 @@ let letterFrames = [];
 let atlas = null;
 let blockAtlas = null;
 let blockView = null;
+let positions = {};
+let failedBlock = null;
 
 // 모드를 오가도 마지막으로 보던 회차와 글자를 유지한다.
 let binaryEpoch = isMulticlass ? 16 : epoch;
@@ -178,7 +180,10 @@ function updateBars() {
 
 function choices() {
   const f = visibleFrames()[epoch];
-  return inAtlas() && f.diff.length < 2 ? view.indices : f.diff;
+  if (inAtlas() && f.diff.length < 2) return view.indices;
+  // 유일한 불일치 글자로 한 번 이동한 뒤에는 더 갈 곳이 없다.
+  if (!isMulticlass && f.diff.length === 1 && f.diff[0] === glyph) return [];
+  return f.diff;
 }
 
 const different = (frame, i) => binaryLabel(frame.a[i]) !== binaryLabel(frame.b[i]);
@@ -688,15 +693,29 @@ async function prepareBlocks() {
 }
 
 async function switchTask(all, syllables = false, mode = currentView(), target = null) {
-  if (!target && isMulticlass === all && blockMode === syllables) return setView(mode);
+  if (!target && view && isMulticlass === all && blockMode === syllables) {
+    $('loading').hidden = true;
+    document.querySelector('main').inert = false;
+    return setView(mode);
+  }
+  if (target?.positions) positions = { ...target.positions };
+  // 완성형 링크에는 학습 설정이 없지만 같은 탭의 방문 기록에는 공통 설정이 있다.
+  if (target?.config && (!syllables || target.positions)) {
+    if (trainingKey(target.config) !== trainingKey(config)) coach.invalidate();
+    config = target.config;
+  }
   if (syllables && !blockAtlas) {
     stop();
+    failedBlock = { mode, target };
     if (!(await prepareBlocks())) return;
+    failedBlock = null;
   }
   stop();
   if (blockMode) blockEpoch = epoch;
   else if (isMulticlass) letterEpoch = epoch;
   else binaryEpoch = epoch;
+  const kind = syllables ? 'block' : all ? 'jamo' : 'binary';
+  const position = target ?? positions[kind];
   const nextExample = target?.example || '';
   if (target || all !== isMulticlass || syllables !== blockMode) {
     if (sampleName) showSample(null, '', true);
@@ -708,20 +727,18 @@ async function switchTask(all, syllables = false, mode = currentView(), target =
   blockMode = syllables;
   isMulticlass = all;
   record = null;
-  if (target) {
-    if (!blockMode && trainingKey(target.config) !== trainingKey(config)) coach.invalidate();
-    if (!blockMode) config = target.config;
+  if (position) {
     if (blockMode) {
-      blockEpoch = target.epoch;
-      restoreBlockSelection(target);
+      blockEpoch = position.epoch;
+      if (position.id != null || position.level || blockView?.level) restoreBlockSelection(position);
     } else if (isMulticlass) {
-      letterEpoch = target.epoch;
-      filterIndex = target.group;
+      letterEpoch = position.epoch;
+      filterIndex = position.group;
       $('letterFilter').value = String(filterIndex);
-      letterGlyph = target.id;
+      letterGlyph = position.id;
     } else {
-      binaryEpoch = target.epoch;
-      binaryGlyph = target.id ?? 556;
+      binaryEpoch = position.epoch;
+      binaryGlyph = position.id ?? 556;
     }
   }
   if (blockMode) epoch = blockEpoch;
@@ -729,8 +746,8 @@ async function switchTask(all, syllables = false, mode = currentView(), target =
   if (blockMode) {
     view = blockView;
     setView(mode);
-  } else await train(mode, target ? -1 : initialLetterId);
-  if (flat && target?.map) scene.restoreMap(target.map);
+  } else await train(mode, position ? -1 : initialLetterId);
+  if (flat && position?.map) scene.restoreMap(position.map);
 }
 
 // 모드와 필터 변경은 방문 기록에 남기고, 연속으로 움직이는 회차와 표본은 현재 항목만 갱신한다.
@@ -738,17 +755,22 @@ let lastAddress = location.href;
 function syncAddress(push = false, keepURL = false) {
   if (location.protocol === 'file:' || !view || $('loadError').open) return;
   const url = keepURL ? location.href : experimentURL();
-  const target = {
-    all: isMulticlass,
-    syllables: blockMode,
-    mode: currentView(),
-    example: sampleName,
-    map: flat ? scene.mapState() : null,
+  const position = {
     epoch,
     id: glyph,
     group: filterIndex,
     level: blockMode ? view.level : 0,
+    map: flat ? scene.mapState() : null,
+  };
+  positions[taskKind()] = position;
+  const target = {
+    ...position,
+    all: isMulticlass,
+    syllables: blockMode,
+    mode: currentView(),
+    example: sampleName,
     config,
+    positions,
   };
   const state = { parallax: target, url };
   if (push && (url !== location.href || history.state?.parallax?.mode !== target.mode))
@@ -1137,20 +1159,23 @@ $('share').onclick = async () => {
 };
 $('share').hidden = location.protocol === 'file:';
 $('loadError').oncancel = ev => ev.preventDefault();
-$('retry').onclick = () => {
+function resumeLoading(fallback) {
   $('loadError').close();
-  navigation = blockMode ? start() : switchTask(true, true);
-};
-$('fallback').onclick = () => {
-  $('loadError').close();
-  $('loading').hidden = true;
-  document.querySelector('main').inert = false;
-  if (blockMode) {
-    blockMode = false;
-    navigation = start();
-  } else if (!isMulticlass) navigation = switchTask(true);
-  else setView(writing ? 'write' : flat ? 'map' : 'vol');
-};
+  const { mode, target } = failedBlock;
+  failedBlock = null;
+  const url = location.href;
+  // 대체 모드는 실패한 완성형의 방문 기록과 표본 번호를 사용하지 않는다.
+  navigation = switchTask(
+    true,
+    !fallback,
+    fallback && mode === 'trace' ? 'write' : mode,
+    fallback ? null : target,
+  ).then(() => {
+    if (url === location.href) syncAddress();
+  });
+}
+$('retry').onclick = () => resumeLoading(false);
+$('fallback').onclick = () => resumeLoading(true);
 
 function restoreBlockSelection({ id, level }) {
   blockGlyph = id ?? blockAtlas.subset().frames[35].diff[0] ?? blocks.index('한');
@@ -1164,20 +1189,16 @@ function restoreBlockSelection({ id, level }) {
 }
 
 function savedView(url) {
-  return history.state?.url === url ? history.state.parallax : null;
+  const saved = history.state;
+  if (saved?.url !== url || !saved.parallax) return null;
+  return { positions: {}, ...saved.parallax };
 }
 async function start() {
   const url = location.href;
   const saved = savedView(url);
-  if (saved) {
-    await switchTask(saved.all, saved.syllables, saved.mode, saved);
-  } else if (blockMode) {
-    blockEpoch = epoch;
-    if (!(await prepareBlocks())) return;
-    if (initial.id !== null || initial.level) restoreBlockSelection(initial);
-    view = blockView;
-    setView(initial.mode);
-  } else await train(initial.mode);
+  const target = saved ?? initial;
+  if (saved || blockMode) await switchTask(target.all, target.syllables, target.mode, target);
+  else await train(initial.mode);
   if (url === location.href) syncAddress(false, blockMode === initial.syllables);
 }
 setupAnalysis();

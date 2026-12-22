@@ -58,6 +58,7 @@ function page(url) {
     trainingKey,
     createCoach: () => ({
       visible() {},
+      invalidate() {},
       clearReport() {},
       metadata: () => ({
         personal_applied: 0,
@@ -194,6 +195,75 @@ async function checkHistory() {
   console.log('회차와 선택 표본, 필터와 단면 방문 기록 복원 확인');
 }
 checkHistory().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
+
+async function checkModeRestore() {
+  const { run, context, get } = page('?epoch=36&id=56#syllables');
+  context.URL = URL;
+  const initial = run('initial');
+  const saved = {
+    ...initial,
+    example: '',
+    config: { mode: 'custom', rate: 0.15, seed: 517 },
+    positions: {
+      binary: { epoch: 34, id: 969 },
+      jamo: { epoch: 22, id: 285, group: 30 },
+      block: { epoch: 35, id: 56, level: 0 },
+    },
+  };
+  context.history = {
+    state: { url: context.location.href, parallax: saved },
+    replaceState(state, title, url) {
+      this.state = structuredClone(state);
+      context.location = new URL(url);
+    },
+  };
+  const modal = get('loadError');
+  modal.close = () => (modal.open = false);
+  modal.showModal = () => (modal.open = true);
+  let attempts = 0;
+  context.loadCheckpoints = async () => {
+    attempts++;
+    throw Error('download');
+  };
+  run(`
+    let trained=0;
+    train=async mode=>{trained++;view={};glyph=isMulticlass?letterGlyph:binaryGlyph;};
+  `);
+  await run('start()');
+  assert.equal(modal.open, true);
+  get('fallback').onclick();
+  await run('navigation');
+  assert.equal(attempts, 1);
+  assert.equal(modal.open, false);
+  assert.equal(run('trained'), 1);
+  assert.equal(run('taskKind()'), 'jamo');
+  assert.equal(run('filterIndex'), 30);
+  assert.equal(run('glyph'), 285);
+  assert.equal(context.location.hash, '#vol');
+  context.history.state = { url: context.location.href, parallax: saved };
+  run(`
+    prepareBlocks=async()=>true;
+    restoreBlockSelection=target=>{blockView={level:target.level};blockGlyph=target.id;};
+    setView=()=>{glyph=blockGlyph;};
+    positions={};
+    config={mode:'base',rate:0.075,seed:42};
+  `);
+  await run('start()');
+  assert.equal(run('glyph'), 56);
+  await run('switchTask(false)');
+  assert.equal(run('glyph'), 969);
+  assert.equal(run('epoch'), 34);
+  assert.deepEqual(run('config'), { mode: 'custom', rate: 0.15, seed: 517 });
+  run('frames[34]={diff:[969]}');
+  assert.equal(run('choices().length'), 0);
+  run('glyph=556');
+  assert.equal(run('choices()[0]'), 969);
+  console.log('완성형 실패 시 자모로 전환, 모드별 회차·설정 복원과 단일 불일치 탐색 확인');
+}
+checkModeRestore().catch(error => {
   console.error(error);
   process.exitCode = 1;
 });
