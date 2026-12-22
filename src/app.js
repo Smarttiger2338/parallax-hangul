@@ -1,647 +1,1013 @@
 'use strict';
-const $=id=>document.getElementById(id);
-const params=new URLSearchParams(location.search);
-function param(key,min,max,fallback){
-  const x=Number(params.get(key));
-  return params.has(key)&&Number.isInteger(x)&&x>=min&&x<=max?x:fallback;
+const $ = id => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+
+function param(key, min, max, fallback) {
+  const x = Number(params.get(key));
+  return params.has(key) && Number.isInteger(x) && x >= min && x <= max ? x : fallback;
 }
-const lab=createLab(),scene=createScene($('space'),select,filterLetter);
-let frames=[],epoch=35,glyph=0,playing=null,speed=1,flat=false,rotating=false;
-let config={mode:'base',rate:.075,seed:42};
-// Both the editor and the handwriting scene inspect one input.
-let writing=false,tracking=false,ink=null,results=null;
-const jamo=createJamo(rasterInk);
-let allLetters=true,letterFrames=[],paths=[],sampleName='',binaryEpoch=16,letterEpoch=35;
-const multi=()=>allLetters;
-const K=jamo.labels.length;
-let atlas=null,view=null,filterIndex=location.hash==='#vowels'?-3:location.hash==='#consonants'?-2:-1,letterGlyph=null,binaryGlyph=556,record=null;
-const inAtlas=()=>allLetters&&!writing;
-const blocks=createBlocks(jamo,rasterInk);
-let blockMode=!['#vol','#map','#vowels','#consonants','#draw','#binary'].includes(location.hash);
-if(!blockMode){
-  allLetters=location.hash!=='#binary';
-  filterIndex=param('group',-3,K-1,filterIndex);
-  $('letterFilter').value=filterIndex;
-  binaryGlyph=param('id',0,1024,556);
-  if(['custom','same'].includes(params.get('order')))config.mode=params.get('order');
-  config.seed=param('seed',0,999999,42);
-  if([.025,.075,.15,.3].includes(+params.get('rate')))config.rate=+params.get('rate');
+const lab = createLab();
+const jamo = createJamo(rasterInk);
+const blocks = createBlocks(jamo, rasterInk);
+const scene = createScene($('space'), select, filterLetter);
+const K = jamo.labels.length;
+
+let blockMode = !['#vol', '#map', '#vowels', '#consonants', '#draw', '#binary'].includes(location.hash);
+let isMulticlass = location.hash !== '#binary';
+const inAtlas = () => isMulticlass && !writing;
+const visibleFrames = () => (blockMode || inAtlas() ? view.frames : frames);
+
+let epoch = param('epoch', 1, 36, isMulticlass ? 36 : 17) - 1;
+let glyph = 0;
+let view = null;
+let record = null;
+let frames = [];
+let letterFrames = [];
+let atlas = null;
+let blockAtlas = null;
+let blockView = null;
+
+// 모드를 오가도 마지막으로 보던 회차와 글자를 유지한다.
+let binaryEpoch = isMulticlass ? 16 : epoch;
+let letterEpoch = isMulticlass && !blockMode ? epoch : 35;
+let blockEpoch = 35;
+let binaryGlyph = blockMode ? 556 : param('id', 0, 1024, 556);
+let letterGlyph = null;
+let blockGlyph = null;
+
+let playing = null;
+let speed = 1;
+let flat = false;
+let rotating = false;
+let writing = false;
+let tracking = false;
+let paths = [];
+let sampleName = '';
+let ink = null;
+let results = null;
+
+let config = { mode: 'base', rate: 0.075, seed: 42 };
+let filterIndex = location.hash === '#vowels' ? -3 : location.hash === '#consonants' ? -2 : -1;
+if (!blockMode) {
+  filterIndex = param('group', -3, K - 1, filterIndex);
+  if (['custom', 'same'].includes(params.get('order'))) config.mode = params.get('order');
+  config.seed = param('seed', 0, 999999, 42);
+  if ([0.025, 0.075, 0.15, 0.3].includes(+params.get('rate'))) config.rate = +params.get('rate');
 }
-epoch=param('epoch',1,36,allLetters?36:17)-1;
-if(!allLetters)binaryEpoch=epoch;
-else if(!blockMode)letterEpoch=epoch;
-let blockAtlas=null,blockView=null,blockGlyph=null,blockEpoch=35;
-const visibleFrames=()=>blockMode||inAtlas()?view.frames:frames;
-for(const [id,set] of [['initial',blocks.L],['medial',blocks.V]]){
-  Array.from(set).forEach((c,k)=>$(id).append(new Option(c,k)));
+
+for (const [id, set] of [
+  ['initial', blocks.L],
+  ['medial', blocks.V],
+]) {
+  Array.from(set).forEach((c, k) => $(id).append(new Option(c, k)));
 }
-function changeBlocks(l,v=-1,i=null){
+
+function changeBlocks(l, v = -1, i = null) {
   stop();
-  $('initial').value=l;$('medial').value=v;$('medial').disabled=l<0;
-  $('lookup').value=i===null?'':blocks.labels[i];
-  view=blockView=blockAtlas.subset(l,v);
-  const f=view.frames[epoch];
-  glyph=blockGlyph=i??f.diff[0]??f.misses[0]??view.indices[0];
-  scene.view(flat,view);updateBars();draw();
+  $('initial').value = l;
+  $('medial').value = v;
+  $('medial').disabled = l < 0;
+  $('lookup').value = i === null ? '' : blocks.labels[i];
+  view = blockView = blockAtlas.subset(l, v);
+  const f = view.frames[epoch];
+  glyph = blockGlyph = i ?? f.diff[0] ?? f.misses[0] ?? view.indices[0];
+  scene.view(flat, view);
+  updateBars();
+  draw();
 }
-$('initial').onchange=()=>changeBlocks(+$('initial').value);
-$('medial').onchange=()=>changeBlocks(+$('initial').value,+$('medial').value);
-$('clearBlock').onclick=()=>changeBlocks(-1);
-function blockInput(form,id,action){
-  const box=$(id);
-  box.oninput=()=>box.setCustomValidity('');
-  $(form).onsubmit=ev=>{
+$('initial').onchange = () => changeBlocks(+$('initial').value);
+$('medial').onchange = () => changeBlocks(+$('initial').value, +$('medial').value);
+$('clearBlock').onclick = () => changeBlocks(-1);
+
+function blockInput(form, id, action) {
+  const box = $(id);
+  box.oninput = () => box.setCustomValidity('');
+  $(form).onsubmit = ev => {
     ev.preventDefault();
-    const i=blocks.index(box.value);
-    if(i<0){
+    const i = blocks.index(box.value);
+    if (i < 0) {
       box.setCustomValidity('가부터 힣까지 완성형 한 글자를 입력하세요.');
-      box.reportValidity();return;
+      box.reportValidity();
+      return;
     }
     action(i);
   };
 }
-blockInput('findBlock','lookup',i=>changeBlocks(i/588|0,(i/28|0)%21,i));
-function exampleBlock(i){
-  $('blockExamples').close();showSample(blocks.outline(i),blocks.labels[i]);
+blockInput('findBlock', 'lookup', i => changeBlocks((i / 588) | 0, ((i / 28) | 0) % 21, i));
+
+function exampleBlock(i) {
+  $('blockExamples').close();
+  showSample(blocks.outline(i), blocks.labels[i]);
 }
-blockInput('exampleForm','exampleText',exampleBlock);
-for(const c of '가한글꽃달별봄닭값읽꿈왜쌀힣'){
-  const b=document.createElement('button');b.className='border';b.textContent=c;
-  b.onclick=()=>exampleBlock(blocks.index(c));$('blockChoices').append(b);
+blockInput('exampleForm', 'exampleText', exampleBlock);
+for (const c of '가한글꽃달별봄닭값읽꿈왜쌀힣') {
+  const b = document.createElement('button');
+  b.className = 'border';
+  b.textContent = c;
+  b.onclick = () => exampleBlock(blocks.index(c));
+  $('blockChoices').append(b);
 }
-for(const [title,first,last] of jamo.groups){
-  const group=document.createElement('optgroup');group.label=title;
-  for(let n=first;n<last;n++)group.append(new Option(jamo.labels[n],n));
+for (const [title, first, last] of jamo.groups) {
+  const group = document.createElement('optgroup');
+  group.label = title;
+  for (let n = first; n < last; n++) group.append(new Option(jamo.labels[n], n));
   $('letterFilter').append(group);
 }
-$('letterFilter').value=String(filterIndex);
-$('letterFilter').onchange=()=>filterLetter(+$('letterFilter').value);
-function filterLetter(c){
-  if(blockMode)return view.level===0?changeBlocks(c):changeBlocks(view.initial,c);
-  if(!atlas||!inAtlas()||c< -3||c>=K)return;
-  stop();filterIndex=c;
-  $('letterFilter').value=String(c);
-  view=atlas.subset(c);
-  const f=view.frames[epoch];
-  glyph=view.indices.includes(glyph)?glyph:f.diff[0]??f.misses[0]??view.indices[0];
-  letterGlyph=glyph;
-  scene.view(flat,view);updateBars();draw();
-}
-function updateBars(){
-  if(!view||writing)return;
-  const rows=visibleFrames(),max=Math.max(1,...rows.map(f=>f.diff.length));
-  rows.forEach((f,j)=>{
-    const b=bars[j];
-    b.style.setProperty('--height',(f.diff.length?Math.max(4,100*f.diff.length/max):1)+'%');
-    b.title=(j+1)+'회 · 불일치 '+f.diff.length+'개';
-    b.setAttribute('aria-label',b.title);
-  });
-}
-function choices(){
-  const f=visibleFrames()[epoch];
-  return inAtlas()&&f.diff.length<2?view.indices:f.diff;
-}
-const scoreText=n=>n>0&&n<.001?'<0.1%':n<1&&n>.999?'>99.9%':pct(n);
-const pct=x=>(x*100).toFixed(1)+'%';
-const different=(f,i)=>(f.a[i]>=.5)!==(f.b[i]>=.5);
-const historyButtons=[],bars=[];
-for(let j=0;j<36;j++){
-  for(const [id,items] of [['history',historyButtons],['bars',bars]]){
-    const button=document.createElement('button');
-    button.onclick=()=>select(j,glyph);
-    $(id).append(button);items.push(button);
-  }
-}
-const answers=['A','B'].map(name=>{
-  const box=document.createElement('div');
-  box.className='model';
-  box.innerHTML='<div class="row"><b>모델 '+name+'</b><strong></strong><em></em></div><div class="track"><div></div></div>';
-  const runners=document.createElement('div');
-  runners.className='runners';
-  box.append(runners);
-  $('models').append(box);
-  return score=>{
-    runners.hidden=!multi()||!score;
-    if(multi()&&score){
-      box.querySelector('strong').textContent=scoreText(score.score);
-      box.querySelector('em').textContent=score.label;
-      box.querySelector('.track div').style.width=pct(score.score);
-      box.title=score.ranked.slice(0,3).map(r=>r.label+' '+scoreText(r.score)).join(' · ');
-      runners.replaceChildren(...score.ranked.slice(1,3).map((r,i)=>{
-        const row=document.createElement('span'),letter=document.createElement('i');
-        letter.textContent=r.label;
-        row.append((i+2)+'위 ',letter,scoreText(r.score));return row;
-      }));
-      return;
-    }
-    if(score==null){
-      box.querySelector('strong').textContent='—';
-      box.querySelector('em').textContent='';
-      box.querySelector('.track div').style.width='0';
-      box.removeAttribute('title');return;
-    }
-    const round=score>=.5,certainty=round?score:1-score;
-    box.querySelector('strong').textContent=pct(certainty);
-    box.querySelector('em').textContent=round?'ㅇ':'ㅁ';
-    box.querySelector('.track div').style.width=pct(certainty);
-    box.title='ㅇ 점수 '+(score*100).toFixed(4)+'%';
-  };
-});
-function showGlyph(i){
-  const ctx=$('glyph').getContext('2d'),pixels=writing?ink:inAtlas()?record.image:lab.probe(i);
-  ctx.clearRect(0,0,400,400);ctx.fillStyle='#edf6ff';
-  const side=blockMode?24:20;
-  $('glyph').setAttribute('aria-label',side+'×'+side+' 입력 글자');
-  const edge=v=>Math.round(v*400/side);
-  if(pixels)for(let k=0;k<pixels.length;k++){
-    const x=k%side,y=k/side|0;
-    ctx.globalAlpha=pixels[k];ctx.fillRect(edge(x),edge(y),edge(x+1)-edge(x),edge(y+1)-edge(y));
-  }
-  ctx.globalAlpha=1;
-  if(writing){
-    $('sampleTitle').textContent=sampleName?'예시 글자 · '+sampleName:'내 손글씨';
-    $('id').textContent=side+' × '+side+' px';
-    $('roundness').textContent=ink&&coach.count?'내 학습 적용 · '+coach.count+'개':ink?'크기·위치 자동 보정':'입력 대기 중';
-    $('width').textContent=(epoch+1)+'회차';
-    return;
-  }
-  if(inAtlas()){
-    const f=view.frames[epoch],k=f.kinds[i];
-    $('sampleTitle').textContent=blockMode?'기준 글자  '+blocks.labels[i]:(i%K>=jamo.consonantCount?'기준 모음  ':'기준 자음  ')+jamo.labels[i%K];
-    $('id').textContent=blockMode?blocks.parts(i).filter(c=>c!=='·').join(' + '):'표본 '+(1+Math.floor(i/K))+' / 40';
-    $('roundness').textContent=['둘 다 정답','A만 정답','B만 정답','서로 다른 오답','같은 오답'][k];
-    $('width').textContent=(epoch+1)+'회차';
-    return;
-  }
-  $('id').textContent='#' +String(i+1).padStart(4,'0');
-  $('roundness').textContent='둥글기 '+Number((i%41*2.5).toFixed(1))+'%';
-  $('width').textContent='폭 '+(8.8+6.8*Math.floor(i/41)/24).toFixed(1)+' px';
-}
-function updateCurves(){
-  for(const key of ['a','b']){
-    const path=results?.map((r,j)=>(j?'L':'M')+(1000*j/35)+','+(100-100*(multi()?r[key].score:r[key]))).join(' ')||'';
-    $('curve'+key.toUpperCase()).setAttribute('d',path);
-  }
-}
-const coach=createCoach({
-  tasks:{
-    block:{name:'완성형',example:'예) 한',error:'가부터 힣까지 한 글자를 입력하세요.',labels:blocks.labels,
-      classify:(x,adjust)=>blockAtlas.classify(x,adjust)},
-    jamo:{name:'자모',example:'예) ㅏ',error:'자음이나 모음 한 글자를 입력하세요.',labels:jamo.labels,
-      classify:(x,adjust)=>jamo.classify(letterFrames,x,adjust)},
-    binary:{name:'ㅁ · ㅇ 실험',example:'ㅁ / ㅇ',error:'ㅁ 또는 ㅇ을 입력하세요.',labels:['ㅁ','ㅇ'],
-      classify:(x,adjust)=>lab.classify(frames,x,adjust)}
-  },
-  custom:()=>config.mode!=='base'||config.rate!==.075,
-  redraw:()=>setView(tracking?'trace':'write'),format:scoreText
-});
-function refreshInk(){
-  ink=blockMode?blocks.pixels(paths):rasterInk(paths,multi()?.79:1.15);
-  coach.visible(writing);
-  const kind=blockMode?'block':multi()?'jamo':'binary';
-  results=writing?coach.classify(kind,ink,sampleName,blockMode||letterFrames.length===36):null;
-  $('traceOpen').disabled=!results;
-  $('trace').hidden=!ink||writing&&!tracking;
-  $('vol').textContent=$('trace').hidden?'3D 궤적':'검증 3D';
-  $('vol').title=writing&&!tracking&&results?'이 글자의 3D 궤적 보기':'검증 글자의 3D 궤적 보기';
-  updateCurves();
-}
-const showSample=createPad($('ink'),(strokes,name)=>{
-  coach.clearReport();
-  paths=strokes;sampleName=name||'';refreshInk();
-  if(writing)draw();
-},stop);
-for(const [name,first,last] of jamo.groups){
-  const title=document.createElement('h3'),items=document.createElement('div');
-  title.textContent=name+' · '+(last-first);items.className='letters';
-  for(let i=first;i<last;i++){
-    const b=document.createElement('button');
-    b.textContent=jamo.labels[i];b.className='border';
-    b.onclick=()=>{$('examples').close();showSample(jamo.outline(i),jamo.labels[i])};
-    items.append(b);
-  }
-  $('groups').append(title,items);
-}
-$('pick').onclick=()=>{
-  if(!blockMode)return dialog('examples');
-  $('exampleText').value=blocks.labels[blockGlyph];$('exampleText').setCustomValidity('');
-  dialog('blockExamples');$('exampleText').select();
-};
-$('scores').onclick=ev=>{
-  const rect=$('scores').getBoundingClientRect();
-  select(Math.max(0,Math.min(35,Math.round(35*(ev.clientX-rect.left)/rect.width))),glyph);
-};
-function draw(){
-  if(!view)return;
-  const rows=visibleFrames(),f=rows[epoch],n=inAtlas()?view.indices.length:1025;
-  if(inAtlas()){
-    if(!record||record.index!==glyph)record={index:glyph,...(blockMode?blockAtlas:atlas).record(glyph)};
-    $('countA').textContent='A 정답  '+f.rightA.toLocaleString('ko-KR')+' / '+n.toLocaleString('ko-KR');
-    $('countB').textContent='B 정답  '+f.rightB.toLocaleString('ko-KR')+' / '+n.toLocaleString('ko-KR');
-  }
-  $('percent').textContent=(100*f.diff.length/n).toFixed(1);
-  $('amount').textContent=n.toLocaleString('ko-KR')+'개 중 '+f.diff.length+'개';
-  if(tracking)$('traceEpoch').textContent=(epoch+1)+'회차 / 36회';
-  $('current').textContent=epoch+1;$('scrub').value=epoch+1;
-  const hasInput=!writing||!!results;
-  const scores=writing?results:inAtlas()?record.scores:frames.map(r=>({a:r.a[glyph],b:r.b[glyph],diff:different(r,glyph)}));
-  const current=scores?.[epoch];
-  if(writing){
-    coach.report(epoch);
-    for(const key of ['A','B']){
-      const p=current?.[key.toLowerCase()];
-      const answer=!current?'—':multi()?p.label+'  '+scoreText(p.score):
-        (p>=.5?'ㅇ':'ㅁ')+'  '+scoreText(Math.max(p,1-p));
-      $('quick'+key).textContent=key+'  '+answer;
-    }
-  }
-  $('status').dataset.diff=!!current?.diff;
-  $('status').textContent=!current?'입력 대기':current.diff?'불일치':'일치';
-  $('historyCount').textContent=(scores?scores.filter(x=>x.diff).length:'—')+' / 36회';
-  const list=choices();
-  for(const [id,dir] of [['forward','다음'],['back','이전']]){
-    const b=$(id);
-    b.disabled=!list.length;
-    b.title=dir+(inAtlas()&&list===view.indices?' 검증 글자':' 불일치 글자');
-    b.setAttribute('aria-label',b.title);
-  }
-  answers[0](current?.a);answers[1](current?.b);
-  rows.forEach((frame,j)=>{
-    const b=historyButtons[j],r=scores?.[j];
-    b.disabled=!hasInput;
-    b.style.setProperty('--color',!r?.diff?'#354153':multi()?'#da9cef':r.a<.5?'var(--a)':'var(--b)');
-    b.title=(j+1)+'회 · '+(!r?'입력 대기':r.diff?'불일치':'일치');
-    if(r&&multi())b.title+=' · A '+r.a.label+' / B '+r.b.label;
-    b.setAttribute('aria-label',b.title);b.classList.toggle('active',epoch===j);
-    bars[j].classList.toggle('active',epoch===j);
-  });
-  $('cursor').setAttribute('d','M'+(1000*epoch/35)+' 0v100');
-  $('peak').textContent=writing&&multi()?'A 실선 · B 점선':writing?'A 실선 · B 점선 · 기준 50%':'최대 '+Math.max(...rows.map(r=>r.diff.length))+'개';
-  $('export').disabled=!hasInput;
-  $('share').disabled=false;
-  showGlyph(glyph);if(!writing||tracking)scene.select(epoch,glyph);
-}
-function select(j,i){
-  stop();epoch=j;glyph=i;
-  if(blockMode){
-    blockGlyph=i;
-    if(view.level===2)$('lookup').value=blocks.labels[i];
-  }else if(inAtlas())letterGlyph=i;
-  else if(!allLetters)binaryGlyph=i;
+$('letterFilter').value = String(filterIndex);
+$('letterFilter').onchange = () => filterLetter(+$('letterFilter').value);
+
+function filterLetter(c) {
+  if (blockMode) return view.level === 0 ? changeBlocks(c) : changeBlocks(view.initial, c);
+  if (!atlas || !inAtlas() || c < -3 || c >= K) return;
+  stop();
+  filterIndex = c;
+  $('letterFilter').value = String(c);
+  view = atlas.subset(c);
+  const f = view.frames[epoch];
+  glyph = view.indices.includes(glyph) ? glyph : (f.diff[0] ?? f.misses[0] ?? view.indices[0]);
+  letterGlyph = glyph;
+  scene.view(flat, view);
+  updateBars();
   draw();
 }
-function changeGlyph(dir){
-  const list=choices();
-  if(!list.length)return;
-  const i=dir>0?list.find(v=>v>glyph)??list[0]:[...list].reverse().find(v=>v<glyph)??list.at(-1);
-  select(epoch,i);
+
+function updateBars() {
+  if (!view || writing) return;
+  const rows = visibleFrames(),
+    max = Math.max(1, ...rows.map(f => f.diff.length));
+  rows.forEach((f, j) => {
+    const b = bars[j];
+    b.style.setProperty('--height', (f.diff.length ? Math.max(4, (100 * f.diff.length) / max) : 1) + '%');
+    b.title = j + 1 + '회 · 불일치 ' + f.diff.length + '개';
+    b.setAttribute('aria-label', b.title);
+  });
 }
-$('back').onclick=()=>changeGlyph(-1);$('forward').onclick=()=>changeGlyph(1);
-function stop(){
-  clearInterval(playing);playing=null;
-  $('play').querySelector('use').setAttribute('href','#playIcon');
-  $('play').setAttribute('aria-label','학습 기록 재생');
+
+function choices() {
+  const f = visibleFrames()[epoch];
+  return inAtlas() && f.diff.length < 2 ? view.indices : f.diff;
 }
-function play(){
-  if(!view)return;
-  if(epoch===35){epoch=0;draw()}
-  $('play').querySelector('use').setAttribute('href','#pauseIcon');
-  $('play').setAttribute('aria-label','일시 정지');
-  playing=setInterval(()=>{epoch++;draw();if(epoch===35)stop()},700/speed);
-}
-$('play').onclick=()=>playing?stop():play();
-$('speed').onclick=()=>{
-  speed=speed===1?2:speed===2?4:speed===4?.5:1;$('speed').textContent=speed+'×';
-  if(playing){stop();play()}
-};
-$('scrub').oninput=()=>select(+$('scrub').value-1,glyph);
-function setView(mode){
-  stop();
-  if(mode==='trace'&&!ink)mode='write';
-  tracking=mode==='trace';flat=mode==='map';writing=mode==='write'||tracking;
-  document.querySelector('main').classList.toggle('tracking',tracking);
-  $('traceIntro').hidden=!tracking;
-  document.querySelector('main').classList.toggle('blocks',blockMode);
-  document.querySelector('main').classList.toggle('multiclass',multi());
-  $('recognizer').hidden=false;
-  glyph=blockMode?blockGlyph:allLetters?letterGlyph??0:binaryGlyph;
-  document.querySelector('main').classList.toggle('atlas',inAtlas());
-  $('letterControls').hidden=blockMode||!inAtlas();
-  $('blockControls').hidden=!blockMode||writing;
-  $('correctCounts').hidden=$('atlasLegend').hidden=!inAtlas();
-  $('space').setAttribute('aria-label',blockMode?(flat?'완성형 한글의 초성, 중성, 받침별 판정':'완성형 한글의 학습 회차별 3D 궤적'):inAtlas()?(flat?'자모별 검증 그림과 두 모델의 판정':'원 둘레는 자모, 높이는 학습 회차, 반지름은 두 모델의 기준 자모 평균 점수'):'ㅁ · ㅇ 실험의 두 모델 판정 비교');
-  $('syllables').setAttribute('aria-pressed',blockMode);
-  $('allLetters').setAttribute('aria-pressed',allLetters&&!blockMode);
-  $('pick').textContent=blockMode?'완성형 예시':'자모 예시';
-  $('modeText').textContent=blockMode?'초성 · 중성 · 받침  /  학습 36회':modeLabel();
-  $('settings').title=blockMode?'완성형은 저장된 모델을 사용합니다':'실험 설정';
-  $('settings').disabled=blockMode;
-  $('twoLetters').setAttribute('aria-pressed',!allLetters);
-  $('pick').hidden=!multi();
-  $('prompt').querySelector('b').textContent=blockMode?'한 글자를 쓰세요':multi()?'자음이나 모음 하나를 쓰세요':'ㅁ 또는 ㅇ을 쓰세요';
-  $('prompt').querySelector('span').textContent=blockMode?'가부터 힣까지 · 11,172자':multi()?'자음 30종 · 모음 21종':'모델 A와 B의 ㅇ 점수 비교';
-  $('scores').setAttribute('aria-label',multi()?'회차별 1위 글자 점수, A 실선과 B 점선':'회차별 ㅇ 점수, A 실선과 B 점선');
-  refreshInk();
-  document.querySelector('main').classList.toggle('drawing',writing&&!tracking);
-  $('studio').hidden=!writing||tracking;
-  for(const v of ['map','vol','write','trace'])$(v).setAttribute('aria-pressed',mode===v);
-  $('hint').textContent=flat?'점 선택 · 해당 글자의 판정 확인':'드래그로 회전 · 스크롤로 확대 · 점 선택';
-  document.querySelector('.tools').hidden=flat||writing&&!tracking;
-  const title=sampleName?'예시 글자 · '+sampleName:'내 손글씨';
-  $('traceTitle').textContent=title;
-  scene.view(flat,inAtlas()?view:null,tracking&&results?inkTrace(paths,results,title):null);
-  scene.spin(rotating&&(!writing||tracking));
-  if(inAtlas())$('hint').textContent=flat?'점 선택 · 자모별 판정 확인':'드래그로 회전 · 자모 선택 · 점 선택';
-  if(blockMode)$('hint').textContent=flat?'검증 글자 선택 · 초성과 중성으로 좁혀 보기':'드래그로 회전 · 둘레의 글자 또는 점 선택';
-  if(tracking){
-    $('space').setAttribute('aria-label',title+' 입체 획과 두 모델의 회차별 1위 예측 점수');
-    $('hint').textContent='드래그로 회전 · 스크롤로 확대 · 점으로 회차 선택';
+
+const different = (frame, i) => binaryLabel(frame.a[i]) !== binaryLabel(frame.b[i]);
+const historyButtons = [],
+  bars = [];
+for (let j = 0; j < 36; j++) {
+  for (const [id, items] of [
+    ['history', historyButtons],
+    ['bars', bars],
+  ]) {
+    const button = document.createElement('button');
+    button.onclick = () => select(j, glyph);
+    $(id).append(button);
+    items.push(button);
   }
-  $('sampleTitle').textContent=writing?'내 손글씨':'선택한 글자';
-  $('bars').hidden=writing;$('scores').toggleAttribute('hidden',!writing);
-  $('chartTitle').textContent=writing&&multi()?'회차별 1위 글자 점수':writing?'회차별 ㅇ 점수':'회차별 불일치 수';
-  $('csv').textContent=inAtlas()?'선택 범위 판정 기록 저장 · CSV':writing?'손글씨 36회 판정 저장 · CSV':'전체 판정 기록 저장 · CSV';
-  $('png').textContent=tracking?'손글씨 3D 저장 · PNG':writing?'손글씨 판정 저장 · PNG':'현재 시각화 저장 · PNG';
-  updateBars();draw();
 }
-function modeLabel(){
-  return (config.mode==='same'?'같은 학습 순서':config.mode==='custom'?'B 시드 '+config.seed:'다른 학습 순서')+' · 학습률 '+config.rate;
+const answers = ['A', 'B'].map(createAnswerPanel);
+
+function createAnswerPanel(name) {
+  const box = document.createElement('div');
+  box.className = 'model';
+  box.innerHTML =
+    '<div class="row"><b>모델 ' +
+    name +
+    '</b><strong></strong><em></em></div><div class="track"><div></div></div>';
+  const runners = document.createElement('div');
+  runners.className = 'runners';
+  box.append(runners);
+  $('models').append(box);
+  const confidence = box.querySelector('strong');
+  const prediction = box.querySelector('em');
+  const bar = box.querySelector('.track div');
+  return score => {
+    runners.hidden = !isMulticlass || !score;
+    if (isMulticlass && score) {
+      confidence.textContent = scoreText(score.score);
+      prediction.textContent = score.label;
+      bar.style.width = pct(score.score);
+      box.title = score.ranked
+        .slice(0, 3)
+        .map(r => r.label + ' ' + scoreText(r.score))
+        .join(' · ');
+      runners.replaceChildren(
+        ...score.ranked.slice(1, 3).map((r, i) => {
+          const row = document.createElement('span'),
+            letter = document.createElement('i');
+          letter.textContent = r.label;
+          row.append(i + 2 + '위 ', letter, scoreText(r.score));
+          return row;
+        }),
+      );
+      return;
+    }
+    if (score == null) {
+      confidence.textContent = '—';
+      prediction.textContent = '';
+      bar.style.width = '0';
+      box.removeAttribute('title');
+      return;
+    }
+    const round = score >= 0.5,
+      certainty = round ? score : 1 - score;
+    confidence.textContent = pct(certainty);
+    prediction.textContent = round ? 'ㅇ' : 'ㅁ';
+    bar.style.width = pct(certainty);
+    box.title = 'ㅇ 점수 ' + (score * 100).toFixed(4) + '%';
+  };
 }
-function busy(message){
-  document.querySelector('main').inert=true;
-  $('settings').disabled=$('share').disabled=$('export').disabled=true;
-  $('loading').hidden=false;
-  $('loading').textContent=message;
+
+function showGlyph(i) {
+  const ctx = $('glyph').getContext('2d'),
+    pixels = writing ? ink : inAtlas() ? record.image : lab.probe(i);
+  ctx.clearRect(0, 0, 400, 400);
+  ctx.fillStyle = '#edf6ff';
+  const side = blockMode ? 24 : 20;
+  $('glyph').setAttribute('aria-label', side + '×' + side + ' 입력 글자');
+  const edge = v => Math.round((v * 400) / side);
+  if (pixels)
+    for (let k = 0; k < pixels.length; k++) {
+      const x = k % side,
+        y = (k / side) | 0;
+      ctx.globalAlpha = pixels[k];
+      ctx.fillRect(edge(x), edge(y), edge(x + 1) - edge(x), edge(y + 1) - edge(y));
+    }
+  ctx.globalAlpha = 1;
+  if (writing) {
+    $('sampleTitle').textContent = sampleName ? '예시 글자 · ' + sampleName : '내 손글씨';
+    $('id').textContent = side + ' × ' + side + ' px';
+    $('roundness').textContent =
+      ink && coach.count
+        ? '내 학습 적용 · ' + coach.count + '개'
+        : ink
+          ? '크기·위치 자동 보정'
+          : '입력 대기 중';
+    $('width').textContent = epoch + 1 + '회차';
+    return;
+  }
+  if (inAtlas()) {
+    const f = view.frames[epoch],
+      k = f.kinds[i];
+    $('sampleTitle').textContent = blockMode
+      ? '기준 글자  ' + blocks.labels[i]
+      : (i % K >= jamo.consonantCount ? '기준 모음  ' : '기준 자음  ') + jamo.labels[i % K];
+    $('id').textContent = blockMode
+      ? blocks
+          .parts(i)
+          .filter(c => c !== '·')
+          .join(' + ')
+      : '표본 ' + (1 + Math.floor(i / K)) + ' / 40';
+    $('roundness').textContent = ['둘 다 정답', 'A만 정답', 'B만 정답', '서로 다른 오답', '같은 오답'][k];
+    $('width').textContent = epoch + 1 + '회차';
+    return;
+  }
+  $('id').textContent = '#' + String(i + 1).padStart(4, '0');
+  $('roundness').textContent = '둥글기 ' + Number(((i % 41) * 2.5).toFixed(1)) + '%';
+  $('width').textContent = '폭 ' + (8.8 + (6.8 * Math.floor(i / 41)) / 24).toFixed(1) + ' px';
 }
-async function prepareBlocks(){
-  if(blockAtlas)return true;
+
+function updateCurves() {
+  for (const key of ['a', 'b']) {
+    const path =
+      results
+        ?.map(
+          (r, j) =>
+            (j ? 'L' : 'M') + (1000 * j) / 35 + ',' + (100 - 100 * (isMulticlass ? r[key].score : r[key])),
+        )
+        .join(' ') || '';
+    $('curve' + key.toUpperCase()).setAttribute('d', path);
+  }
+}
+const coach = createCoach({
+  tasks: {
+    block: {
+      name: '완성형',
+      example: '예) 한',
+      error: '가부터 힣까지 한 글자를 입력하세요.',
+      labels: blocks.labels,
+      classify: (x, adjust) => blockAtlas.classify(x, adjust),
+    },
+    jamo: {
+      name: '자모',
+      example: '예) ㅏ',
+      error: '자음이나 모음 한 글자를 입력하세요.',
+      labels: jamo.labels,
+      classify: (x, adjust) => jamo.classify(letterFrames, x, adjust),
+    },
+    binary: {
+      name: 'ㅁ · ㅇ 실험',
+      example: 'ㅁ / ㅇ',
+      error: 'ㅁ 또는 ㅇ을 입력하세요.',
+      labels: ['ㅁ', 'ㅇ'],
+      classify: (x, adjust) => lab.classify(frames, x, adjust),
+    },
+  },
+  custom: () => config.mode !== 'base' || config.rate !== 0.075,
+  redraw: () => setView(tracking ? 'trace' : 'write'),
+  format: scoreText,
+});
+
+function refreshInk() {
+  ink = blockMode ? blocks.pixels(paths) : rasterInk(paths, isMulticlass ? 0.79 : 1.15);
+  coach.visible(writing);
+  const kind = blockMode ? 'block' : isMulticlass ? 'jamo' : 'binary';
+  results = writing ? coach.classify(kind, ink, sampleName, blockMode || letterFrames.length === 36) : null;
+  $('traceOpen').disabled = !results;
+  $('trace').hidden = !ink || (writing && !tracking);
+  $('vol').textContent = $('trace').hidden ? '3D 궤적' : '검증 3D';
+  $('vol').title = writing && !tracking && results ? '이 글자의 3D 궤적 보기' : '검증 글자의 3D 궤적 보기';
+  updateCurves();
+}
+const showSample = createPad(
+  $('ink'),
+  (strokes, name) => {
+    coach.clearReport();
+    paths = strokes;
+    sampleName = name || '';
+    refreshInk();
+    if (writing) draw();
+  },
+  stop,
+);
+for (const [name, first, last] of jamo.groups) {
+  const title = document.createElement('h3'),
+    items = document.createElement('div');
+  title.textContent = name + ' · ' + (last - first);
+  items.className = 'letters';
+  for (let i = first; i < last; i++) {
+    const b = document.createElement('button');
+    b.textContent = jamo.labels[i];
+    b.className = 'border';
+    b.onclick = () => {
+      $('examples').close();
+      showSample(jamo.outline(i), jamo.labels[i]);
+    };
+    items.append(b);
+  }
+  $('groups').append(title, items);
+}
+$('pick').onclick = () => {
+  if (!blockMode) return dialog('examples');
+  $('exampleText').value = blocks.labels[blockGlyph];
+  $('exampleText').setCustomValidity('');
+  dialog('blockExamples');
+  $('exampleText').select();
+};
+$('scores').onclick = ev => {
+  const rect = $('scores').getBoundingClientRect();
+  select(Math.max(0, Math.min(35, Math.round((35 * (ev.clientX - rect.left)) / rect.width))), glyph);
+};
+
+function draw() {
+  if (!view) return;
+  const rows = visibleFrames(),
+    f = rows[epoch],
+    n = inAtlas() ? view.indices.length : 1025;
+  if (inAtlas()) {
+    if (!record || record.index !== glyph)
+      record = { index: glyph, ...(blockMode ? blockAtlas : atlas).record(glyph) };
+    for (const key of ['A', 'B']) {
+      const correct = f['right' + key].toLocaleString('ko-KR');
+      $('count' + key).textContent = key + ' 정답  ' + correct + ' / ' + n.toLocaleString('ko-KR');
+    }
+  }
+  $('percent').textContent = ((100 * f.diff.length) / n).toFixed(1);
+  $('amount').textContent = n.toLocaleString('ko-KR') + '개 중 ' + f.diff.length + '개';
+  if (tracking) $('traceEpoch').textContent = epoch + 1 + '회차 / 36회';
+  $('current').textContent = epoch + 1;
+  $('scrub').value = epoch + 1;
+  const hasInput = !writing || !!results;
+  const scores = writing
+    ? results
+    : inAtlas()
+      ? record.scores
+      : frames.map(r => ({ a: r.a[glyph], b: r.b[glyph], diff: different(r, glyph) }));
+  const current = scores?.[epoch];
+  if (writing) {
+    coach.report(epoch);
+    for (const key of ['A', 'B']) {
+      const p = current?.[key.toLowerCase()];
+      const answer = !current
+        ? '—'
+        : isMulticlass
+          ? p.label + '  ' + scoreText(p.score)
+          : binaryLabel(p) + '  ' + scoreText(Math.max(p, 1 - p));
+      $('quick' + key).textContent = key + '  ' + answer;
+    }
+  }
+  $('status').dataset.diff = !!current?.diff;
+  $('status').textContent = !current ? '입력 대기' : current.diff ? '불일치' : '일치';
+  $('historyCount').textContent = (scores ? scores.filter(x => x.diff).length : '—') + ' / 36회';
+  const list = choices();
+  for (const [id, dir] of [
+    ['forward', '다음'],
+    ['back', '이전'],
+  ]) {
+    const b = $(id);
+    b.disabled = !list.length;
+    b.title = dir + (inAtlas() && list === view.indices ? ' 검증 글자' : ' 불일치 글자');
+    b.setAttribute('aria-label', b.title);
+  }
+  answers[0](current?.a);
+  answers[1](current?.b);
+  rows.forEach((frame, j) => {
+    const b = historyButtons[j],
+      r = scores?.[j];
+    b.disabled = !hasInput;
+    b.style.setProperty(
+      '--color',
+      !r?.diff ? '#354153' : isMulticlass ? '#da9cef' : r.a < 0.5 ? 'var(--a)' : 'var(--b)',
+    );
+    b.title = j + 1 + '회 · ' + (!r ? '입력 대기' : r.diff ? '불일치' : '일치');
+    if (r && isMulticlass) b.title += ' · A ' + r.a.label + ' / B ' + r.b.label;
+    b.setAttribute('aria-label', b.title);
+    b.classList.toggle('active', epoch === j);
+    bars[j].classList.toggle('active', epoch === j);
+  });
+  $('cursor').setAttribute('d', 'M' + (1000 * epoch) / 35 + ' 0v100');
+  $('peak').textContent =
+    writing && isMulticlass
+      ? 'A 실선 · B 점선'
+      : writing
+        ? 'A 실선 · B 점선 · 기준 50%'
+        : '최대 ' + Math.max(...rows.map(r => r.diff.length)) + '개';
+  $('export').disabled = !hasInput;
+  $('share').disabled = false;
+  showGlyph(glyph);
+  if (!writing || tracking) scene.select(epoch, glyph);
+}
+
+function select(j, i) {
+  stop();
+  epoch = j;
+  glyph = i;
+  if (blockMode) {
+    blockGlyph = i;
+    if (view.level === 2) $('lookup').value = blocks.labels[i];
+  } else if (inAtlas()) letterGlyph = i;
+  else if (!isMulticlass) binaryGlyph = i;
+  draw();
+}
+
+function changeGlyph(dir) {
+  const list = choices();
+  if (!list.length) return;
+  const i =
+    dir > 0
+      ? (list.find(v => v > glyph) ?? list[0])
+      : ([...list].reverse().find(v => v < glyph) ?? list.at(-1));
+  select(epoch, i);
+}
+$('back').onclick = () => changeGlyph(-1);
+$('forward').onclick = () => changeGlyph(1);
+
+function stop() {
+  clearInterval(playing);
+  playing = null;
+  $('play').querySelector('use').setAttribute('href', '#playIcon');
+  $('play').setAttribute('aria-label', '학습 기록 재생');
+}
+
+function play() {
+  if (!view) return;
+  if (epoch === 35) {
+    epoch = 0;
+    draw();
+  }
+  $('play').querySelector('use').setAttribute('href', '#pauseIcon');
+  $('play').setAttribute('aria-label', '일시 정지');
+  playing = setInterval(() => {
+    epoch++;
+    draw();
+    if (epoch === 35) stop();
+  }, 700 / speed);
+}
+$('play').onclick = () => (playing ? stop() : play());
+$('speed').onclick = () => {
+  speed = speed === 1 ? 2 : speed === 2 ? 4 : speed === 4 ? 0.5 : 1;
+  $('speed').textContent = speed + '×';
+  if (playing) {
+    stop();
+    play();
+  }
+};
+$('scrub').oninput = () => select(+$('scrub').value - 1, glyph);
+
+function currentView() {
+  if (tracking) return 'trace';
+  if (writing) return 'write';
+  return flat ? 'map' : 'vol';
+}
+
+function setView(mode) {
+  stop();
+  if (mode === 'trace' && !ink) mode = 'write';
+  tracking = mode === 'trace';
+  flat = mode === 'map';
+  writing = mode === 'write' || tracking;
+  document.querySelector('main').classList.toggle('tracking', tracking);
+  $('traceIntro').hidden = !tracking;
+  document.querySelector('main').classList.toggle('blocks', blockMode);
+  document.querySelector('main').classList.toggle('multiclass', isMulticlass);
+  $('recognizer').hidden = false;
+  glyph = blockMode ? blockGlyph : isMulticlass ? (letterGlyph ?? 0) : binaryGlyph;
+  document.querySelector('main').classList.toggle('atlas', inAtlas());
+  $('letterControls').hidden = blockMode || !inAtlas();
+  $('blockControls').hidden = !blockMode || writing;
+  $('correctCounts').hidden = $('atlasLegend').hidden = !inAtlas();
+  $('space').setAttribute(
+    'aria-label',
+    blockMode
+      ? flat
+        ? '완성형 한글의 초성, 중성, 받침별 판정'
+        : '완성형 한글의 학습 회차별 3D 궤적'
+      : inAtlas()
+        ? flat
+          ? '자모별 검증 그림과 두 모델의 판정'
+          : '원 둘레는 자모, 높이는 학습 회차, 반지름은 두 모델의 기준 자모 평균 점수'
+        : 'ㅁ · ㅇ 실험의 두 모델 판정 비교',
+  );
+  $('syllables').setAttribute('aria-pressed', blockMode);
+  $('allLetters').setAttribute('aria-pressed', isMulticlass && !blockMode);
+  $('pick').textContent = blockMode ? '완성형 예시' : '자모 예시';
+  $('modeText').textContent = blockMode ? '초성 · 중성 · 받침  /  학습 36회' : modeLabel();
+  $('settings').title = blockMode ? '완성형은 저장된 모델을 사용합니다' : '실험 설정';
+  $('settings').disabled = blockMode;
+  $('twoLetters').setAttribute('aria-pressed', !isMulticlass);
+  $('pick').hidden = !isMulticlass;
+  $('prompt').querySelector('b').textContent = blockMode
+    ? '한 글자를 쓰세요'
+    : isMulticlass
+      ? '자음이나 모음 하나를 쓰세요'
+      : 'ㅁ 또는 ㅇ을 쓰세요';
+  $('prompt').querySelector('span').textContent = blockMode
+    ? '가부터 힣까지 · 11,172자'
+    : isMulticlass
+      ? '자음 30종 · 모음 21종'
+      : '모델 A와 B의 ㅇ 점수 비교';
+  $('scores').setAttribute(
+    'aria-label',
+    isMulticlass ? '회차별 1위 글자 점수, A 실선과 B 점선' : '회차별 ㅇ 점수, A 실선과 B 점선',
+  );
+  refreshInk();
+  document.querySelector('main').classList.toggle('drawing', writing && !tracking);
+  $('studio').hidden = !writing || tracking;
+  for (const v of ['map', 'vol', 'write', 'trace']) $(v).setAttribute('aria-pressed', mode === v);
+  $('hint').textContent = flat
+    ? '점 선택 · 해당 글자의 판정 확인'
+    : '드래그로 회전 · 스크롤로 확대 · 점 선택';
+  document.querySelector('.tools').hidden = flat || (writing && !tracking);
+  const title = sampleName ? '예시 글자 · ' + sampleName : '내 손글씨';
+  $('traceTitle').textContent = title;
+  scene.view(flat, inAtlas() ? view : null, tracking && results ? inkTrace(paths, results, title) : null);
+  scene.spin(rotating && (!writing || tracking));
+  if (inAtlas())
+    $('hint').textContent = flat ? '점 선택 · 자모별 판정 확인' : '드래그로 회전 · 자모 선택 · 점 선택';
+  if (blockMode)
+    $('hint').textContent = flat
+      ? '검증 글자 선택 · 초성과 중성으로 좁혀 보기'
+      : '드래그로 회전 · 둘레의 글자 또는 점 선택';
+  if (tracking) {
+    $('space').setAttribute('aria-label', title + ' 입체 획과 두 모델의 회차별 1위 예측 점수');
+    $('hint').textContent = '드래그로 회전 · 스크롤로 확대 · 점으로 회차 선택';
+  }
+  $('sampleTitle').textContent = writing ? '내 손글씨' : '선택한 글자';
+  $('bars').hidden = writing;
+  $('scores').toggleAttribute('hidden', !writing);
+  $('chartTitle').textContent =
+    writing && isMulticlass ? '회차별 1위 글자 점수' : writing ? '회차별 ㅇ 점수' : '회차별 불일치 수';
+  $('csv').textContent = inAtlas()
+    ? '선택 범위 판정 기록 저장 · CSV'
+    : writing
+      ? '손글씨 36회 판정 저장 · CSV'
+      : '전체 판정 기록 저장 · CSV';
+  $('png').textContent = tracking
+    ? '손글씨 3D 저장 · PNG'
+    : writing
+      ? '손글씨 판정 저장 · PNG'
+      : '현재 시각화 저장 · PNG';
+  updateBars();
+  draw();
+}
+
+function modeLabel() {
+  return (
+    (config.mode === 'same'
+      ? '같은 학습 순서'
+      : config.mode === 'custom'
+        ? 'B 시드 ' + config.seed
+        : '다른 학습 순서') +
+    ' · 학습률 ' +
+    config.rate
+  );
+}
+
+function busy(message) {
+  document.querySelector('main').inert = true;
+  $('settings').disabled = $('share').disabled = $('export').disabled = true;
+  $('loading').hidden = false;
+  $('loading').textContent = message;
+}
+
+async function prepareBlocks() {
+  if (blockAtlas) return true;
   busy('완성형 11,172자 · 모델 불러오는 중');
-  try{
-    const weights=await loadCheckpoints();
-    blockAtlas=createBlockAtlas(blocks,weights);
-    blockView=blockAtlas.subset();
-    blockGlyph=blockView.frames[35].diff[0]??blocks.index('한');
-    $('medial').disabled=true;
-    $('loading').hidden=true;
-    document.querySelector('main').inert=false;
+  try {
+    const weights = await loadCheckpoints();
+    blockAtlas = createBlockAtlas(blocks, weights);
+    blockView = blockAtlas.subset();
+    blockGlyph = blockView.frames[35].diff[0] ?? blocks.index('한');
+    $('medial').disabled = true;
+    $('loading').hidden = true;
+    document.querySelector('main').inert = false;
     return true;
-  }catch(error){
-    $('errorText').textContent=error.message==='decompression'
-      ?'최신 브라우저에서 열거나 자모 모드로 시작하세요.'
-      :'인터넷 연결을 확인한 뒤 다시 시도해 주세요.';
+  } catch (error) {
+    $('errorText').textContent =
+      error.message === 'decompression'
+        ? '최신 브라우저에서 열거나 자모 모드로 시작하세요.'
+        : '인터넷 연결을 확인한 뒤 다시 시도해 주세요.';
     $('loadError').showModal();
     return false;
   }
 }
-async function switchTask(all,syllables=false){
-  if(allLetters===all&&blockMode===syllables)return;
-  if(syllables&&!blockAtlas){
+
+async function switchTask(all, syllables = false) {
+  if (isMulticlass === all && blockMode === syllables) return;
+  if (syllables && !blockAtlas) {
     stop();
-    if(!await prepareBlocks())return;
+    if (!(await prepareBlocks())) return;
   }
   stop();
-  if(blockMode)blockEpoch=epoch;else if(multi())letterEpoch=epoch;else binaryEpoch=epoch;
-  blockMode=syllables;allLetters=all;record=null;
-  epoch=blockMode?blockEpoch:allLetters?letterEpoch:binaryEpoch;
-  if(blockMode)view=blockView;
-  else view=atlas?.subset(filterIndex);
-  if(sampleName)showSample(null);
-  setView(tracking?'trace':writing?'write':flat?'map':'vol');
-  if(!blockMode&&!frames.length)train();
+  if (blockMode) blockEpoch = epoch;
+  else if (isMulticlass) letterEpoch = epoch;
+  else binaryEpoch = epoch;
+  blockMode = syllables;
+  isMulticlass = all;
+  record = null;
+  epoch = blockMode ? blockEpoch : isMulticlass ? letterEpoch : binaryEpoch;
+  if (blockMode) view = blockView;
+  else view = atlas?.subset(filterIndex);
+  if (sampleName) showSample(null);
+  setView(currentView());
+  if (!blockMode && !frames.length) train();
 }
-$('syllables').onclick=()=>switchTask(true,true);
-$('allLetters').onclick=()=>switchTask(true);
-$('twoLetters').onclick=()=>switchTask(false);
-for(const id of ['map','write','trace'])$(id).onclick=()=>setView(id);
-$('vol').onclick=()=>setView(writing&&!tracking&&results?'trace':'vol');
-$('traceOpen').onclick=()=>setView('trace');
-function setRotation(value){
-  rotating=value;scene.spin(value);$('spin').setAttribute('aria-pressed',value);
+$('syllables').onclick = () => switchTask(true, true);
+$('allLetters').onclick = () => switchTask(true);
+$('twoLetters').onclick = () => switchTask(false);
+for (const id of ['map', 'write', 'trace']) $(id).onclick = () => setView(id);
+$('vol').onclick = () => setView(writing && !tracking && results ? 'trace' : 'vol');
+$('traceOpen').onclick = () => setView('trace');
+
+function setRotation(value) {
+  rotating = value;
+  scene.spin(value);
+  $('spin').setAttribute('aria-pressed', value);
 }
-$('spin').onclick=()=>setRotation(!rotating);
-$('resetView').onclick=()=>{setRotation(false);scene.reset()};
-document.addEventListener('keydown',ev=>{
-  if(document.querySelector('dialog[open]')||document.querySelector('main').inert||ev.target.matches('input,select,button')||!view)return;
-  if(writing&&!tracking&&(ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==='z'){
-    ev.preventDefault();$('undo').click();return;
-  }
-  if(ev.key==='ArrowLeft')select(Math.max(0,epoch-1),glyph);
-  if(ev.key==='ArrowRight')select(Math.min(35,epoch+1),glyph);
-  if(ev.key===' '){ev.preventDefault();$('play').click()}
-});
-function dialog(id){stop();$(id).showModal()}
-document.querySelectorAll('.dismiss').forEach(b=>b.onclick=()=>b.closest('dialog').close());
-$('about').onclick=()=>dialog('info');
-$('export').onclick=()=>dialog('save');
-$('mode').onchange=()=>{$('seedBox').hidden=$('seed').disabled=$('mode').value!=='custom'};
-$('settings').onclick=()=>{
-  $('mode').value=config.mode;$('seed').value=config.seed;
-  $('rate').value=String(config.rate);$('mode').onchange();dialog('options');
+$('spin').onclick = () => setRotation(!rotating);
+$('resetView').onclick = () => {
+  setRotation(false);
+  scene.reset();
 };
-$('config').onsubmit=ev=>{
-  ev.preventDefault();$('options').close();
-  config={mode:$('mode').value,rate:+$('rate').value,seed:+$('seed').value};
+document.addEventListener('keydown', ev => {
+  if (
+    document.querySelector('dialog[open]') ||
+    document.querySelector('main').inert ||
+    ev.target.matches('input,select,button') ||
+    !view
+  )
+    return;
+  if (writing && !tracking && (ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z') {
+    ev.preventDefault();
+    $('undo').click();
+    return;
+  }
+  if (ev.key === 'ArrowLeft') select(Math.max(0, epoch - 1), glyph);
+  if (ev.key === 'ArrowRight') select(Math.min(35, epoch + 1), glyph);
+  if (ev.key === ' ') {
+    ev.preventDefault();
+    $('play').click();
+  }
+});
+
+function dialog(id) {
+  stop();
+  $(id).showModal();
+}
+document.querySelectorAll('.dismiss').forEach(b => (b.onclick = () => b.closest('dialog').close()));
+$('about').onclick = () => dialog('info');
+$('export').onclick = () => dialog('save');
+$('mode').onchange = () => {
+  $('seedBox').hidden = $('seed').disabled = $('mode').value !== 'custom';
+};
+$('settings').onclick = () => {
+  $('mode').value = config.mode;
+  $('seed').value = config.seed;
+  $('rate').value = String(config.rate);
+  $('mode').onchange();
+  dialog('options');
+};
+$('config').onsubmit = ev => {
+  ev.preventDefault();
+  $('options').close();
+  config = { mode: $('mode').value, rate: +$('rate').value, seed: +$('seed').value };
   train();
 };
-function download(blob,name){
-  const url=URL.createObjectURL(blob),anchor=document.createElement('a');
-  anchor.download='parallax-'+name;anchor.href=url;anchor.click();
-  setTimeout(()=>URL.revokeObjectURL(url),30000);$('save').close();
+
+function download(blob, name) {
+  const url = URL.createObjectURL(blob),
+    anchor = document.createElement('a');
+  anchor.download = 'parallax-' + name;
+  anchor.href = url;
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+  $('save').close();
 }
-function inkSnapshot(){
-  const image=document.createElement('canvas');image.width=1120;image.height=620;
-  const ctx=image.getContext('2d');
-  ctx.fillStyle='#0b131f';ctx.fillRect(0,0,1120,620);
-  ctx.fillStyle='#f1f6fb';ctx.font='600 32px sans-serif';
-  ctx.fillText('PARALLAX   /   '+(sampleName?'예시 '+sampleName:'내 손글씨')+'     '+(epoch+1)+'회차',48,68);
-  ctx.drawImage($('ink'),32,108,400,400);
-  ctx.drawImage($('glyph'),450,220,176,176);
-  ['A','B'].forEach((m,i)=>{
-    const score=results[epoch][m.toLowerCase()];
-    ctx.fillStyle=i?'#ff926b':'#62f6dd';ctx.font='26px sans-serif';
-    ctx.fillText('모델 '+m,704,190+160*i);
-    ctx.fillStyle='#f1f6fb';ctx.font='600 56px sans-serif';
-    const label=multi()?score.label+'   '+scoreText(score.score):(score>=.5?'ㅇ':'ㅁ')+'   '+pct(Math.max(score,1-score));
-    ctx.fillText(label,704,260+160*i,390);
+
+function inkSnapshot() {
+  const image = document.createElement('canvas');
+  image.width = 1120;
+  image.height = 620;
+  const ctx = image.getContext('2d');
+  ctx.fillStyle = '#0b131f';
+  ctx.fillRect(0, 0, 1120, 620);
+  ctx.fillStyle = '#f1f6fb';
+  ctx.font = '600 32px sans-serif';
+  ctx.fillText(
+    'PARALLAX   /   ' + (sampleName ? '예시 ' + sampleName : '내 손글씨') + '     ' + (epoch + 1) + '회차',
+    48,
+    68,
+  );
+  ctx.drawImage($('ink'), 32, 108, 400, 400);
+  ctx.drawImage($('glyph'), 450, 220, 176, 176);
+  ['A', 'B'].forEach((m, i) => {
+    const score = results[epoch][m.toLowerCase()];
+    ctx.fillStyle = i ? '#ff926b' : '#62f6dd';
+    ctx.font = '26px sans-serif';
+    ctx.fillText('모델 ' + m, 704, 190 + 160 * i);
+    ctx.fillStyle = '#f1f6fb';
+    ctx.font = '600 56px sans-serif';
+    const label = isMulticlass
+      ? score.label + '   ' + scoreText(score.score)
+      : binaryLabel(score) + '   ' + pct(Math.max(score, 1 - score));
+    ctx.fillText(label, 704, 260 + 160 * i, 390);
   });
-  ctx.font='22px sans-serif';ctx.fillStyle='#b6c4d4';
-  ctx.fillText(sampleName?'예시 획':'직접 그린 획',164,542);ctx.fillText(blockMode?'24 × 24 입력':'20 × 20 입력',472,542);
-  ctx.fillText('36회 중 '+results.filter(r=>r.diff).length+'회 불일치',704,542);
+  ctx.font = '22px sans-serif';
+  ctx.fillStyle = '#b6c4d4';
+  ctx.fillText(sampleName ? '예시 획' : '직접 그린 획', 164, 542);
+  ctx.fillText(blockMode ? '24 × 24 입력' : '20 × 20 입력', 472, 542);
+  ctx.fillText('36회 중 ' + results.filter(r => r.diff).length + '회 불일치', 704, 542);
   return image;
 }
-$('png').onclick=()=>(writing&&!tracking?inkSnapshot():scene.snapshot()).toBlob(b=>download(b,'epoch-'+(epoch+1)+'.png'));
-$('csv').onclick=()=>{
-  if(blockMode){
-    const header=writing?'epoch,A_label,A_score,B_label,B_score,disagree':'epoch,reference,A_label,A_score,A_target,B_label,B_score,B_target,disagree';
-    const chunks=['\ufeff'+header+'\r\n'];
-    if(writing)results.forEach(({a,b,diff},j)=>chunks.push([j+1,a.label,a.score,b.label,b.score,+diff].join(',')+'\r\n'));
-    else view.frames.forEach(({a,b},j)=>{
-      const label=blocks.labels;
-      chunks.push(view.indices.map(i=>[j+1,label[i],label[a.winner[i]],a.score[i],a.target[i],label[b.winner[i]],b.score[i],b.target[i],+(a.winner[i]!==b.winner[i])].join(',')).join('\r\n')+'\r\n');
-    });
-    download(new Blob(chunks,{type:'text/csv;charset=utf-8'}),writing?'syllable-drawing.csv':'syllables.csv');
+$('png').onclick = () =>
+  (writing && !tracking ? inkSnapshot() : scene.snapshot()).toBlob(b =>
+    download(b, 'epoch-' + (epoch + 1) + '.png'),
+  );
+$('csv').onclick = () => {
+  const seedB = config.mode === 'custom' ? config.seed : '';
+  if (blockMode) {
+    const header = writing
+      ? 'epoch,A_label,A_score,B_label,B_score,disagree'
+      : 'epoch,reference,A_label,A_score,A_target,B_label,B_score,B_target,disagree';
+    const chunks = ['\ufeff' + header + '\r\n'];
+    if (writing)
+      results.forEach(({ a, b, diff }, j) =>
+        chunks.push([j + 1, a.label, a.score, b.label, b.score, +diff].join(',') + '\r\n'),
+      );
+    else
+      view.frames.forEach(({ a, b }, j) => {
+        const label = blocks.labels;
+        chunks.push(
+          view.indices
+            .map(i =>
+              [
+                j + 1,
+                label[i],
+                label[a.winner[i]],
+                a.score[i],
+                a.target[i],
+                label[b.winner[i]],
+                b.score[i],
+                b.target[i],
+                +(a.winner[i] !== b.winner[i]),
+              ].join(','),
+            )
+            .join('\r\n') + '\r\n',
+        );
+      });
+    download(
+      new Blob(chunks, { type: 'text/csv;charset=utf-8' }),
+      writing ? 'syllable-drawing.csv' : 'syllables.csv',
+    );
     return;
   }
-  if(inAtlas()){
-    const data=['mode,seed_B,initial_rate,epoch,reference,sample,A_label,B_label,A_top_score,B_top_score,A_reference_score,B_reference_score,disagree'];
-    const ls=jamo.labels;
-    view.frames.forEach(({a,b},j)=>{
-      for(const i of view.indices){
-        data.push([config.mode,config.mode==='custom'?config.seed:'',config.rate,j+1,ls[i%K],1+Math.floor(i/K),ls[a.winner[i]],ls[b.winner[i]],a.score[i],b.score[i],a.target[i],b.target[i],+(a.winner[i]!==b.winner[i])].join(','));
+  if (inAtlas()) {
+    const data = [
+      'mode,seed_B,initial_rate,epoch,reference,sample,A_label,B_label,A_top_score,B_top_score,A_reference_score,B_reference_score,disagree',
+    ];
+    const ls = jamo.labels;
+    view.frames.forEach(({ a, b }, j) => {
+      for (const i of view.indices) {
+        data.push(
+          [
+            config.mode,
+            seedB,
+            config.rate,
+            j + 1,
+            ls[i % K],
+            1 + Math.floor(i / K),
+            ls[a.winner[i]],
+            ls[b.winner[i]],
+            a.score[i],
+            b.score[i],
+            a.target[i],
+            b.target[i],
+            +(a.winner[i] !== b.winner[i]),
+          ].join(','),
+        );
       }
     });
-    download(new Blob(['\ufeff'+data.join('\r\n')],{type:'text/csv;charset=utf-8'}),'atlas-'+(view.c===-1?'all':view.c===-2?'consonants':view.c===-3?'vowels':ls[view.c])+'.csv');
+    download(
+      new Blob(['\ufeff' + data.join('\r\n')], { type: 'text/csv;charset=utf-8' }),
+      'atlas-' +
+        (view.c === -1 ? 'all' : view.c === -2 ? 'consonants' : view.c === -3 ? 'vowels' : ls[view.c]) +
+        '.csv',
+    );
     return;
   }
-  if(multi()){
-    const header=['mode','seed_B','initial_rate','epoch','A_label','B_label','disagree'];
-    for(const m of ['A','B'])for(const c of jamo.labels)header.push(m+'_'+c);
-    const data=[header.join(',')];
-    results.forEach(({a,b,diff},j)=>{
-      const row=[config.mode,config.mode==='custom'?config.seed:'',config.rate,j+1,a.label,b.label,+diff];
-      for(const pred of [a,b]){
-        const probs=new Map(pred.ranked.map(p=>[p.label,p.score]));
-        for(const c of jamo.labels)row.push(probs.get(c));
+  if (isMulticlass) {
+    const header = ['mode', 'seed_B', 'initial_rate', 'epoch', 'A_label', 'B_label', 'disagree'];
+    for (const m of ['A', 'B']) for (const c of jamo.labels) header.push(m + '_' + c);
+    const data = [header.join(',')];
+    results.forEach(({ a, b, diff }, j) => {
+      const row = [config.mode, seedB, config.rate, j + 1, a.label, b.label, +diff];
+      for (const pred of [a, b]) {
+        const probs = new Map(pred.ranked.map(p => [p.label, p.score]));
+        for (const c of jamo.labels) row.push(probs.get(c));
       }
       data.push(row.join(','));
     });
-    download(new Blob(['\ufeff'+data.join('\r\n')],{type:'text/csv;charset=utf-8'}),'jamo.csv');
+    download(new Blob(['\ufeff' + data.join('\r\n')], { type: 'text/csv;charset=utf-8' }), 'jamo.csv');
     return;
   }
-  if(writing){
-    const data=['mode,seed_B,learning_rate,epoch,A_score_circle,B_score_circle,A_label,B_label,disagree'];
-    results.forEach(({a,b,diff},j)=>data.push([config.mode,config.mode==='custom'?config.seed:'',config.rate,j+1,a,b,a>=.5?'ㅇ':'ㅁ',b>=.5?'ㅇ':'ㅁ',Number(diff)].join(',')));
-    download(new Blob(['\ufeff'+data.join('\r\n')],{type:'text/csv;charset=utf-8'}),'handwriting.csv');
+  if (writing) {
+    const data = ['mode,seed_B,learning_rate,epoch,A_score_circle,B_score_circle,A_label,B_label,disagree'];
+    results.forEach(({ a, b, diff }, j) =>
+      data.push(
+        [config.mode, seedB, config.rate, j + 1, a, b, binaryLabel(a), binaryLabel(b), Number(diff)].join(
+          ',',
+        ),
+      ),
+    );
+    download(new Blob(['\ufeff' + data.join('\r\n')], { type: 'text/csv;charset=utf-8' }), 'handwriting.csv');
     return;
   }
-  const rows=['mode,seed_B,learning_rate,epoch,glyph_id,roundness,width_px,A_score_circle,B_score_circle,A_label,B_label,disagree'];
-  frames.forEach(({a,b},j)=>{
-    for(let i=0;i<a.length;i++)rows.push([config.mode,config.mode==='custom'?config.seed:'',config.rate,j+1,i+1,i%41/40,(8.8+6.8*Math.floor(i/41)/24).toFixed(4),a[i],b[i],a[i]>=.5?'ㅇ':'ㅁ',b[i]>=.5?'ㅇ':'ㅁ',Number((a[i]>=.5)!==(b[i]>=.5))].join(','));
+  const rows = [
+    'mode,seed_B,learning_rate,epoch,glyph_id,roundness,width_px,A_score_circle,B_score_circle,A_label,B_label,disagree',
+  ];
+  frames.forEach(({ a, b }, j) => {
+    for (let i = 0; i < a.length; i++)
+      rows.push(
+        [
+          config.mode,
+          seedB,
+          config.rate,
+          j + 1,
+          i + 1,
+          (i % 41) / 40,
+          (8.8 + (6.8 * Math.floor(i / 41)) / 24).toFixed(4),
+          a[i],
+          b[i],
+          binaryLabel(a[i]),
+          binaryLabel(b[i]),
+          Number(binaryLabel(a[i]) !== binaryLabel(b[i])),
+        ].join(','),
+      );
   });
-  download(new Blob(['\ufeff'+rows.join('\r\n')],{type:'text/csv;charset=utf-8'}),'predictions.csv');
+  download(new Blob(['\ufeff' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8' }), 'predictions.csv');
 };
-function train(){
+
+async function train() {
   stop();
-  const pending=[];
   busy('두 모델 학습 중');
-  $('settings').disabled=$('export').disabled=$('play').disabled=true;
-  document.querySelector('main').inert=true;
-  function emit(f){
-    f.diff=[];
-    for(let i=0;i<f.a.length;i++)if(different(f,i))f.diff.push(i);
-    pending[f.e]=f;
+  $('play').disabled = true;
 
-    if(f.e!==35)return;
-    frames=pending;
-    ready();
-  }
-  function ready(){
-    if(!lettersReady||frames!==pending)return;
-    atlas=createAtlas(jamo,letterFrames);view=atlas.subset(filterIndex);record=null;
-    if(letterGlyph===null){
-      const f=view.frames[letterEpoch],id=param('id',0,K*40-1,-1);
-      letterGlyph=view.indices.includes(id)?id:f.diff[0]??f.misses[0]??view.indices[0];
+  [frames, letterFrames] = await Promise.all([
+    runTraining([createLab], trainBinary, { fixture, config }),
+    runTraining([rasterInk, createJamo], trainJamo, config, epochNumber => {
+      $('loading').textContent = '자모 51종 학습 중　' + epochNumber + ' / 36';
+    }),
+  ]);
+  for (const frame of frames) {
+    frame.diff = [];
+    for (let i = 0; i < frame.a.length; i++) {
+      if (different(frame, i)) frame.diff.push(i);
     }
-    if(allLetters)glyph=letterGlyph;
-
-    $('loading').hidden=true;$('settings').disabled=$('export').disabled=$('play').disabled=false;
-    document.querySelector('main').inert=false;
-    coach.invalidate();scene.data(frames);setView(tracking?'trace':writing?'write':flat?'map':'vol');
   }
-  let lettersReady=false;
-  const received=[];
-  function receive(f){
-    received[f.e]=f;
-    $('loading').textContent='자모 51종 학습 중　'+(f.e+1)+' / 36';
-    if(f.e===35){letterFrames=received;lettersReady=true;ready()}
+  atlas = createAtlas(jamo, letterFrames);
+  view = atlas.subset(filterIndex);
+  record = null;
+  if (letterGlyph === null) {
+    const frame = view.frames[letterEpoch];
+    const id = param('id', 0, K * 40 - 1, -1);
+    letterGlyph = view.indices.includes(id) ? id : (frame.diff[0] ?? frame.misses[0] ?? view.indices[0]);
   }
-  const job=rasterInk.toString()+';'+createJamo.toString()+
-    ';onmessage=({data})=>createJamo(rasterInk).runAtlas(data,f=>postMessage(f,[...Object.values(f.a),...Object.values(f.b),...Object.values(f.test.a),...Object.values(f.test.b)].map(x=>x.buffer)))';
-  const ref=URL.createObjectURL(new Blob([job],{type:'text/javascript'}));
-  let learner;
-  const closeJob=()=>{learner?.terminate();URL.revokeObjectURL(ref)};
-  function localTrain(){closeJob();setTimeout(()=>jamo.runAtlas(config,receive),20)}
-  try{
-    learner=new Worker(ref);
-    learner.onmessage=({data})=>{receive(data);if(data.e===35)closeJob()};
-    learner.onerror=ev=>{ev.preventDefault();localTrain()};
-    learner.postMessage(config);
-  }catch{localTrain()}
-  // A Blob avoids file: URL restrictions on external worker scripts.
-  const workerSrc=createLab.toString()+';onmessage=({data})=>createLab().run(data.fixture,data.config,f=>postMessage(f,[f.a.buffer,f.b.buffer,...f.weights.flatMap(m=>[m.w.buffer,m.v.buffer])]))';
-  const url=URL.createObjectURL(new Blob([workerSrc],{type:'text/javascript'}));
-  let worker;
-  const finish=()=>{worker?.terminate();URL.revokeObjectURL(url)};
-  function fallback(){finish();setTimeout(()=>lab.run(fixture,config,emit),10)}
-  try{
-    worker=new Worker(url);
-    worker.onmessage=({data})=>{emit(data);if(data.e===35)finish()};
-    worker.onerror=ev=>{ev.preventDefault();fallback()};
-    worker.postMessage({fixture,config});
-  }catch{fallback()}
+  if (isMulticlass) glyph = letterGlyph;
+  $('loading').hidden = true;
+  $('play').disabled = false;
+  document.querySelector('main').inert = false;
+  coach.invalidate();
+  scene.data(frames);
+  setView(currentView());
 }
-// Links contain only synthetic probe IDs, public experiment settings and view state.
-function experimentURL(){
-  const u=new URL(location.href);
-  u.search='';
-  u.hash=blockMode?(writing?'write-block':'syllables'):allLetters?(writing?'draw':'vol'):'binary';
-  const q=u.searchParams;
-  q.set('epoch',epoch+1);
-  if(writing)q.set('view','draw');
-  else{
-    if(flat)q.set('view','map');
-    q.set('id',glyph);
-    if(blockMode)q.set('level',view.level);
-    else if(allLetters)q.set('group',filterIndex);
+
+// 공유 주소에 개인 필체가 들어가지 않도록 손글씨 모드는 빈 입력판으로 연다.
+function experimentURL() {
+  const u = new URL(location.href);
+  u.search = '';
+  u.hash = blockMode
+    ? writing
+      ? 'write-block'
+      : 'syllables'
+    : isMulticlass
+      ? writing
+        ? 'draw'
+        : 'vol'
+      : 'binary';
+  const q = u.searchParams;
+  q.set('epoch', epoch + 1);
+  if (writing) q.set('view', 'draw');
+  else {
+    if (flat) q.set('view', 'map');
+    q.set('id', glyph);
+    if (blockMode) q.set('level', view.level);
+    else if (isMulticlass) q.set('group', filterIndex);
   }
-  if(!blockMode){
-    q.set('order',config.mode);q.set('rate',config.rate);
-    if(config.mode==='custom')q.set('seed',config.seed);
+  if (!blockMode) {
+    q.set('order', config.mode);
+    q.set('rate', config.rate);
+    if (config.mode === 'custom') q.set('seed', config.seed);
   }
   return u.href;
 }
 let noticeTimer;
-$('share').onclick=async()=>{
-  const link=experimentURL();
-  try{
+$('share').onclick = async () => {
+  const link = experimentURL();
+  try {
     await navigator.clipboard.writeText(link);
-    $('notice').textContent=writing?'빈 입력판 링크 복사 완료 · 손글씨 제외':'현재 글자와 회차의 링크를 복사했습니다.';
-    $('notice').hidden=false;
-    clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>$('notice').hidden=true,3000);
-  }catch{
-    $('shareUrl').value=link;dialog('shareDialog');$('shareUrl').select();
+    $('notice').textContent = writing
+      ? '빈 입력판 링크 복사 완료 · 손글씨 제외'
+      : '현재 글자와 회차의 링크를 복사했습니다.';
+    $('notice').hidden = false;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => ($('notice').hidden = true), 3000);
+  } catch {
+    $('shareUrl').value = link;
+    dialog('shareDialog');
+    $('shareUrl').select();
   }
 };
-$('share').hidden=location.protocol==='file:';
-$('loadError').oncancel=ev=>ev.preventDefault();
-$('retry').onclick=()=>{
+$('share').hidden = location.protocol === 'file:';
+$('loadError').oncancel = ev => ev.preventDefault();
+$('retry').onclick = () => {
   $('loadError').close();
-  if(blockMode)start();else switchTask(true,true);
+  if (blockMode) start();
+  else switchTask(true, true);
 };
-$('fallback').onclick=()=>{
-  $('loadError').close();$('loading').hidden=true;
-  document.querySelector('main').inert=false;
-  if(blockMode){blockMode=false;start()}
-  else if(!allLetters)switchTask(true);
-  else setView(writing?'write':flat?'map':'vol');
+$('fallback').onclick = () => {
+  $('loadError').close();
+  $('loading').hidden = true;
+  document.querySelector('main').inert = false;
+  if (blockMode) {
+    blockMode = false;
+    start();
+  } else if (!isMulticlass) switchTask(true);
+  else setView(writing ? 'write' : flat ? 'map' : 'vol');
 };
-async function start(){
-  if(blockMode){
-    blockEpoch=epoch;
-    if(!await prepareBlocks())return;
-    const id=param('id',0,blocks.size-1,blockGlyph);
-    const level=param('level',0,2,0);
-    if(level){
-      const l=Math.floor(id/588),v=level===2?Math.floor(id/28)%21:-1;
-      blockView=blockAtlas.subset(l,v);
-      $('initial').value=l;$('medial').disabled=false;$('medial').value=v;
-      if(level===2)$('lookup').value=blocks.labels[id];
+
+async function start() {
+  if (blockMode) {
+    blockEpoch = epoch;
+    if (!(await prepareBlocks())) return;
+    const id = param('id', 0, blocks.size - 1, blockGlyph);
+    const level = param('level', 0, 2, 0);
+    if (level) {
+      const l = Math.floor(id / 588),
+        v = level === 2 ? Math.floor(id / 28) % 21 : -1;
+      blockView = blockAtlas.subset(l, v);
+      $('initial').value = l;
+      $('medial').disabled = false;
+      $('medial').value = v;
+      if (level === 2) $('lookup').value = blocks.labels[id];
     }
-    blockGlyph=id;view=blockView;
+    blockGlyph = id;
+    view = blockView;
   }
-  const mode=params.get('view');
-  setView(mode==='draw'||['#draw','#write-block'].includes(location.hash)?'write':
-    mode==='map'||location.hash==='#map'?'map':'vol');
-  if(!blockMode)train();
+  const mode = params.get('view');
+  setView(
+    mode === 'draw' || ['#draw', '#write-block'].includes(location.hash)
+      ? 'write'
+      : mode === 'map' || location.hash === '#map'
+        ? 'map'
+        : 'vol',
+  );
+  if (!blockMode) train();
 }
 start();

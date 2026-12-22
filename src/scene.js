@@ -1,259 +1,479 @@
-// Cylindrical coordinates: angular position = glyph width, radius = roundness,
-// height = epoch. The two lines interpolate P(ㅇ)=0.5 independently per row.
-function createScene(canvas,choose,filter){
-  let atlas=null,trace=null;
-  const ctx=canvas.getContext('2d'),tau=2*Math.PI;
-  const colors=['#61ffe0','#ff9068'], dark='#080e17';
-  let frames=[],epoch=16,glyph=556,flat=false,spin=false,rot=-1.35,tilt=.44,zoom=1;
-  let W=0,H=0,dpr=1,drag=null,hits=[],hover=null,dirty=true,last=0;
-  let seed=7;
-  const random=()=>((seed=Math.imul(seed,16807)>>>0)/4294967296);
-  const stars=Array.from({length:850},()=>[random(),random(),random()]);
-  const shade=(f,i)=>f.a[i]<.5?0:1;
-  function boundary(arr){
-    const out=[];
-    for(let z=0;z<25;z++){
-      const s=z*41;
-      let best=Infinity,x=null;
-      for(let k=0;k<40;k++){
-        const a=arr[s+k],b=arr[s+k+1];
-        if(a<.5&&b>=.5){
-          const value=(k+(.5-a)/(b-a))/40;
-          if(Math.abs(value-.5)<best){x=value;best=Math.abs(value-.5)}
+// 각도는 글자 폭, 반지름은 둥글기, 높이는 학습 회차다.
+// 두 경계선은 폭마다 ㅇ 점수가 0.5를 지나는 위치를 보간한 값이다.
+function createScene(canvas, choose, filter) {
+  let atlas = null,
+    trace = null;
+  const ctx = canvas.getContext('2d'),
+    tau = 2 * Math.PI;
+  const colors = ['#61ffe0', '#ff9068'],
+    dark = '#080e17';
+  let frames = [],
+    epoch = 16,
+    glyph = 556,
+    flat = false,
+    spin = false,
+    rot = -1.35,
+    tilt = 0.44,
+    zoom = 1;
+  let W = 0,
+    H = 0,
+    dpr = 1,
+    drag = null,
+    hits = [],
+    hover = null,
+    dirty = true,
+    last = 0;
+  let seed = 7;
+  const random = () => (seed = Math.imul(seed, 16807) >>> 0) / 4294967296;
+  const stars = Array.from({ length: 850 }, () => [random(), random(), random()]);
+  const shade = (f, i) => (f.a[i] < 0.5 ? 0 : 1);
+
+  function boundary(arr) {
+    const out = [];
+    for (let z = 0; z < 25; z++) {
+      const s = z * 41;
+      let best = Infinity,
+        x = null;
+      for (let k = 0; k < 40; k++) {
+        const a = arr[s + k],
+          b = arr[s + k + 1];
+        if (a < 0.5 && b >= 0.5) {
+          const value = (k + (0.5 - a) / (b - a)) / 40;
+          if (Math.abs(value - 0.5) < best) {
+            x = value;
+            best = Math.abs(value - 0.5);
+          }
         }
       }
       out.push(x);
     }
     return out;
   }
-  function place(t,z,j){
-    const angle=rot+z*5.96, radius=.56+t*.94;
-    const x=Math.cos(angle)*radius,depth=Math.sin(angle)*radius;
-    const y=(j/35-.5)*1.56;
-    const distance=depth*Math.cos(tilt)+y*Math.sin(tilt);
-    const small=W<600, factor=Math.min(W/(small?3.47:3.28),H/3.12)*zoom/(1-distance*.082);
-    return [(small?.50:.52)*W+x*factor,(small?.555:.495)*H+(depth*Math.sin(tilt)-y*Math.cos(tilt))*factor,distance];
+
+  function place(t, z, j) {
+    const angle = rot + z * 5.96,
+      radius = 0.56 + t * 0.94;
+    const x = Math.cos(angle) * radius,
+      depth = Math.sin(angle) * radius;
+    const y = (j / 35 - 0.5) * 1.56;
+    const distance = depth * Math.cos(tilt) + y * Math.sin(tilt);
+    const small = W < 600,
+      factor = (Math.min(W / (small ? 3.47 : 3.28), H / 3.12) * zoom) / (1 - distance * 0.082);
+    return [
+      (small ? 0.5 : 0.52) * W + x * factor,
+      (small ? 0.555 : 0.495) * H + (depth * Math.sin(tilt) - y * Math.cos(tilt)) * factor,
+      distance,
+    ];
   }
-  function dot(x,y,r,color,alpha=1){
-    ctx.globalAlpha=alpha;ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,tau);ctx.fill();
+
+  function dot(x, y, r, color, alpha = 1) {
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, tau);
+    ctx.fill();
   }
-  function line(a,b,color,alpha,width=1){
-    ctx.globalAlpha=alpha;ctx.lineWidth=width;ctx.strokeStyle=color;
-    ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();
+
+  function line(a, b, color, alpha, width = 1) {
+    ctx.globalAlpha = alpha;
+    ctx.lineWidth = width;
+    ctx.strokeStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(a[0], a[1]);
+    ctx.lineTo(b[0], b[1]);
+    ctx.stroke();
   }
-  function text(str,x,y,color='#acbdce',align='center',size=12){
-    ctx.globalAlpha=1;ctx.fillStyle=color;ctx.textAlign=align;
-    ctx.font=size+'px -apple-system, BlinkMacSystemFont, sans-serif';ctx.fillText(str,x,y);
+
+  function text(str, x, y, color = '#acbdce', align = 'center', size = 12) {
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = color;
+    ctx.textAlign = align;
+    ctx.font = size + 'px -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.fillText(str, x, y);
   }
-  function glow(col){
-    const s=document.createElement('canvas');s.width=s.height=96;
-    const c=s.getContext('2d'),gradient=c.createRadialGradient(48,48,0,48,48,48);
-    ['f5','70','26','09','00'].forEach((v,i)=>gradient.addColorStop([0,.09,.27,.63,1][i],col+v));
-    c.fillStyle=gradient;c.fillRect(0,0,96,96);return s;
+
+  function glow(col) {
+    const s = document.createElement('canvas');
+    s.width = s.height = 96;
+    const c = s.getContext('2d'),
+      gradient = c.createRadialGradient(48, 48, 0, 48, 48, 48);
+    ['f5', '70', '26', '09', '00'].forEach((v, i) =>
+      gradient.addColorStop([0, 0.09, 0.27, 0.63, 1][i], col + v),
+    );
+    c.fillStyle = gradient;
+    c.fillRect(0, 0, 96, 96);
+    return s;
   }
-  const glows=colors.map(glow);
-  const halos=['#6894ac',...colors,'#dda4ff','#ff658d'].map(glow);
-  function draw3d(){
-    for(const [x,y,b] of stars)dot(x*W,y*H,b*.8+.15,'#b1cde8',.10+.36*b);
-    const isSmall=W<600;
-    // Low-contrast orbital grid, only on the selected slice.
-    for(const z of [0,.25,.5,.75,1])line(place(0,z,epoch),place(1,z,epoch),'#9ebaca',.26,.8);
-    for(const t of [0,.25,.5,.75,1]){
+  const glows = colors.map(glow);
+  const halos = ['#6894ac', ...colors, '#dda4ff', '#ff658d'].map(glow);
+
+  function draw3d() {
+    for (const [x, y, b] of stars) dot(x * W, y * H, b * 0.8 + 0.15, '#b1cde8', 0.1 + 0.36 * b);
+    const isSmall = W < 600;
+    for (const z of [0, 0.25, 0.5, 0.75, 1])
+      line(place(0, z, epoch), place(1, z, epoch), '#9ebaca', 0.26, 0.8);
+    for (const t of [0, 0.25, 0.5, 0.75, 1]) {
       ctx.beginPath();
-      for(let q=0;q<=120;q++){
-        const p=place(t,q/120,epoch);
-        ctx.lineTo(p[0],p[1]);
+      for (let q = 0; q <= 120; q++) {
+        const p = place(t, q / 120, epoch);
+        ctx.lineTo(p[0], p[1]);
       }
-      ctx.strokeStyle='#aacddd';ctx.lineWidth=.8;ctx.globalAlpha=.22;ctx.stroke();
+      ctx.strokeStyle = '#aacddd';
+      ctx.lineWidth = 0.8;
+      ctx.globalAlpha = 0.22;
+      ctx.stroke();
     }
-    const points=[];
-    ctx.globalCompositeOperation='lighter';
-    for(let j=0;j<frames.length;j++){
-      const f=frames[j],selected=j===epoch;
-      for(let m=0;m<2;m++){
-        const row=f.edges[m],color=colors[m];
-        for(let index=0;index<24;index++){
-          if(row[index]===null||row[index+1]===null)continue;
-          const pos=t=>place(row[index]*(1-t)+row[index+1]*t,(index+t)/24,j);
-          let p=pos(0);
-          // Short, smoothly projected segments follow the circular coordinate grid.
-          for(let k=1;k<=9;k++){
-            const next=pos(k/9),front=(next[2]+1.6)/3.2;
-            if(selected)line(p,next,color,.11,6);
-            line(p,next,color,selected?.69:.05+.19*front,selected?1.45:.83);
-            if(k%3===0)dot(next[0],next[1],selected?1.3:.68,color,selected?.95:.13+.37*front);
-            p=next;
+    const points = [];
+    ctx.globalCompositeOperation = 'lighter';
+    for (let j = 0; j < frames.length; j++) {
+      const f = frames[j],
+        selected = j === epoch;
+      for (let m = 0; m < 2; m++) {
+        const row = f.edges[m],
+          color = colors[m];
+        for (let index = 0; index < 24; index++) {
+          if (row[index] === null || row[index + 1] === null) continue;
+          const pos = t => place(row[index] * (1 - t) + row[index + 1] * t, (index + t) / 24, j);
+          let p = pos(0);
+          for (let k = 1; k <= 9; k++) {
+            const next = pos(k / 9),
+              front = (next[2] + 1.6) / 3.2;
+            if (selected) line(p, next, color, 0.11, 6);
+            line(p, next, color, selected ? 0.69 : 0.05 + 0.19 * front, selected ? 1.45 : 0.83);
+            if (k % 3 === 0)
+              dot(next[0], next[1], selected ? 1.3 : 0.68, color, selected ? 0.95 : 0.13 + 0.37 * front);
+            p = next;
           }
         }
       }
-      for(const i of f.diff){
-        const [x,y,d]=place((i%41)/40,(i/41|0)/24,j);
-        const m=shade(f,i);
-        points.push({x,y,d,m,i,j});
+      for (const i of f.diff) {
+        const [x, y, d] = place((i % 41) / 40, ((i / 41) | 0) / 24, j);
+        const m = shade(f, i);
+        points.push({ x, y, d, m, i, j });
       }
     }
-    points.sort((a,b)=>a.d-b.d);
-    for(const {x,y,d,m,j,i} of points){
-      const active=j===epoch,front=Math.max(.12,Math.min(1,.55+d*.31));
-      const radius=(active?2.45:1.35)*(.65+front*.65)*Math.min(1.6,zoom);
-      const r=radius*6;
-      ctx.globalAlpha=active?.99:.23+front*.49;
-      ctx.drawImage(glows[m],x-r,y-r,2*r,2*r);
-      dot(x,y,radius,colors[m],active?1:.28+front*.69);
-      if(active)dot(x,y,radius*.47,'#f6feff',.92);
-      hits.push({x,y,j,i});
+    points.sort((a, b) => a.d - b.d);
+    for (const { x, y, d, m, j, i } of points) {
+      const active = j === epoch,
+        front = Math.max(0.12, Math.min(1, 0.55 + d * 0.31));
+      const radius = (active ? 2.45 : 1.35) * (0.65 + front * 0.65) * Math.min(1.6, zoom);
+      const r = radius * 6;
+      ctx.globalAlpha = active ? 0.99 : 0.23 + front * 0.49;
+      ctx.drawImage(glows[m], x - r, y - r, 2 * r, 2 * r);
+      dot(x, y, radius, colors[m], active ? 1 : 0.28 + front * 0.69);
+      if (active) dot(x, y, radius * 0.47, '#f6feff', 0.92);
+      hits.push({ x, y, j, i });
     }
-    ctx.globalCompositeOperation='source-over';
-    const pt=place(glyph%41/40,(glyph/41|0)/24,epoch);
-    const start=place(glyph%41/40,(glyph/41|0)/24,0);
-    const end=place(glyph%41/40,(glyph/41|0)/24,35);
-    ctx.setLineDash([2,5]);line(start,end,'#eaf6ff',.55);ctx.setLineDash([]);
-    for(let j=0;j<36;j++){
-      const f=frames[j];
-      if(f.diff.includes(glyph)){
-        const [x,y]=place(glyph%41/40,(glyph/41|0)/24,j);
-        dot(x,y,2.5,colors[shade(f,glyph)],.96);
+    ctx.globalCompositeOperation = 'source-over';
+    const pt = place((glyph % 41) / 40, ((glyph / 41) | 0) / 24, epoch);
+    const start = place((glyph % 41) / 40, ((glyph / 41) | 0) / 24, 0);
+    const end = place((glyph % 41) / 40, ((glyph / 41) | 0) / 24, 35);
+    ctx.setLineDash([2, 5]);
+    line(start, end, '#eaf6ff', 0.55);
+    ctx.setLineDash([]);
+    for (let j = 0; j < 36; j++) {
+      const f = frames[j];
+      if (f.diff.includes(glyph)) {
+        const [x, y] = place((glyph % 41) / 40, ((glyph / 41) | 0) / 24, j);
+        dot(x, y, 2.5, colors[shade(f, glyph)], 0.96);
       }
     }
-    marker(pt[0],pt[1],9);
-    if(!isSmall&&pt[0]>70&&pt[0]<W-70&&pt[1]>60&&pt[1]<H-70){
-      const side=pt[0]>.69*W?-1:1;
-      line([pt[0]+side*7,pt[1]-7],[pt[0]+side*29,pt[1]-29],'#eef7ff',.75);
-      pill('#'+String(glyph+1).padStart(4,'0'),pt[0]+side*57,pt[1]-30);
+    marker(pt[0], pt[1], 9);
+    if (!isSmall && pt[0] > 70 && pt[0] < W - 70 && pt[1] > 60 && pt[1] < H - 70) {
+      const side = pt[0] > 0.69 * W ? -1 : 1;
+      line([pt[0] + side * 7, pt[1] - 7], [pt[0] + side * 29, pt[1] - 29], '#eef7ff', 0.75);
+      pill('#' + String(glyph + 1).padStart(4, '0'), pt[0] + side * 57, pt[1] - 30);
     }
-    if(!frames.some(f=>f.diff.length))pill('모든 회차의 판정이 같습니다',W/2,H*.5);
+    if (!frames.some(f => f.diff.length)) pill('모든 회차의 판정이 같습니다', W / 2, H * 0.5);
   }
-  function marker(x,y,r){
-    ctx.globalAlpha=1;ctx.strokeStyle='#ffffff';ctx.lineWidth=1.6;
-    ctx.beginPath();ctx.arc(x,y,r,0,tau);ctx.stroke();
-    dot(x,y,2.4,'#ffffff');
+
+  function marker(x, y, r) {
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, tau);
+    ctx.stroke();
+    dot(x, y, 2.4, '#ffffff');
   }
-  function pill(str,x,y){
-    const width=str.length>6?189:67;
-    x=Math.max(width/2+5,Math.min(x,W-width/2-5));y=Math.max(16,Math.min(y,H-15));
-    ctx.globalAlpha=.96;ctx.fillStyle='#192736';ctx.beginPath();ctx.roundRect(x-width/2,y-13,width,26,7);ctx.fill();
-    text(str,x,y+4,'#f4fbff');
+
+  function pill(str, x, y) {
+    const width = str.length > 6 ? 189 : 67;
+    x = Math.max(width / 2 + 5, Math.min(x, W - width / 2 - 5));
+    y = Math.max(16, Math.min(y, H - 15));
+    ctx.globalAlpha = 0.96;
+    ctx.fillStyle = '#192736';
+    ctx.beginPath();
+    ctx.roundRect(x - width / 2, y - 13, width, 26, 7);
+    ctx.fill();
+    text(str, x, y + 4, '#f4fbff');
   }
-  function drawMap(){
-    const small=W<780,top=small?188:94,left=small?26:205;
-    const cell=Math.min((W-left-25)/41,(H-top-103)/25);
-    const ox=left+(W-left-25-cell*41)/2,oy=top+(H-top-103-cell*25)/2;
-    const f=frames[epoch];
-    for(let i=0;i<1025;i++){
-      const x=ox+(i%41+.5)*cell,y=oy+(24-(i/41|0)+.5)*cell;
-      const m=shade(f,i),different=m!==+(f.b[i]>=.5);
-      dot(x,y,cell*.402,different?colors[m]:m?'#53647b':'#283849');
-      hits.push({x,y,i,j:epoch,r:cell*.72});
+
+  function drawMap() {
+    const small = W < 780,
+      top = small ? 188 : 94,
+      left = small ? 26 : 205;
+    const cell = Math.min((W - left - 25) / 41, (H - top - 103) / 25);
+    const ox = left + (W - left - 25 - cell * 41) / 2,
+      oy = top + (H - top - 103 - cell * 25) / 2;
+    const f = frames[epoch];
+    for (let i = 0; i < 1025; i++) {
+      const x = ox + ((i % 41) + 0.5) * cell,
+        y = oy + (24 - ((i / 41) | 0) + 0.5) * cell;
+      const m = shade(f, i),
+        different = m !== +(f.b[i] >= 0.5);
+      dot(x, y, cell * 0.402, different ? colors[m] : m ? '#53647b' : '#283849');
+      hits.push({ x, y, i, j: epoch, r: cell * 0.72 });
     }
-    const p=hits[glyph];marker(p.x,p.y,cell*.57);
-    text('넓음',ox,oy-10,'#a6b5c7','left');
-    text('좁음',ox,oy+25*cell+18,'#a6b5c7','left');
-    text('ㅁ   ←   둥글기   →   ㅇ',ox+cell*20.5,oy+25*cell+18);
-    text('회색은 두 모델의 판정 일치',ox+cell*20.5,oy-10);
+    const p = hits[glyph];
+    marker(p.x, p.y, cell * 0.57);
+    text('넓음', ox, oy - 10, '#a6b5c7', 'left');
+    text('좁음', ox, oy + 25 * cell + 18, '#a6b5c7', 'left');
+    text('ㅁ   ←   둥글기   →   ㅇ', ox + cell * 20.5, oy + 25 * cell + 18);
+    text('회색은 두 모델의 판정 일치', ox + cell * 20.5, oy - 10);
   }
-  function paint(){
-    if((!frames.length&&!atlas&&!trace)||!W)return;
-    ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
-    hits=[];
-    if(trace)renderInkTrace(trace,{ctx,W,H,rot,tilt,zoom,epoch,hits,dot,line,text,stars,halos});
-    else if(atlas)renderAtlas(atlas,{ctx,W,H,rot,tilt,zoom,epoch,glyph,flat,hits,dot,line,marker,text,pill,stars,halos});
-    else if(flat)drawMap();else draw3d();
-    if(hover&&hover.j===epoch||hover&&!flat){
-      marker(hover.x,hover.y,7);
-      if(trace){
-        const {j,x,y}=hover,[a,b]=trace.rows[j].models;
-        pill((j+1)+'회   A '+a.label+' '+scoreText(a.score)+'   B '+b.label+' '+scoreText(b.score),x,y-31);
-      }else if(atlas){
-        const {i,j}=hover,f=atlas.frames[j],ls=atlas.labels;
-        const note=hover.filter!=null?(hover.caption||ls[i])+'만 보기':atlas.name(i)+'  /  '+(j+1)+'회  A '+ls[f.a.winner[i]]+'  B '+ls[f.b.winner[i]];
-        pill(note,hover.x,hover.y-30);
-      }else pill((hover.j+1)+'회 · #'+(hover.i+1),hover.x,hover.y-30);
+
+  function paint() {
+    if ((!frames.length && !atlas && !trace) || !W) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    hits = [];
+    if (trace)
+      renderInkTrace(trace, { ctx, W, H, rot, tilt, zoom, epoch, hits, dot, line, text, stars, halos });
+    else if (atlas)
+      renderAtlas(atlas, {
+        ctx,
+        W,
+        H,
+        rot,
+        tilt,
+        zoom,
+        epoch,
+        glyph,
+        flat,
+        hits,
+        dot,
+        line,
+        marker,
+        text,
+        pill,
+        stars,
+        halos,
+      });
+    else if (flat) drawMap();
+    else draw3d();
+    if ((hover && hover.j === epoch) || (hover && !flat)) {
+      marker(hover.x, hover.y, 7);
+      if (trace) {
+        const { j, x, y } = hover,
+          [a, b] = trace.rows[j].models;
+        pill(
+          j +
+            1 +
+            '회   A ' +
+            a.label +
+            ' ' +
+            scoreText(a.score) +
+            '   B ' +
+            b.label +
+            ' ' +
+            scoreText(b.score),
+          x,
+          y - 31,
+        );
+      } else if (atlas) {
+        const { i, j } = hover,
+          f = atlas.frames[j],
+          ls = atlas.labels;
+        const note =
+          hover.filter != null
+            ? (hover.caption || ls[i]) + '만 보기'
+            : atlas.name(i) + '  /  ' + (j + 1) + '회  A ' + ls[f.a.winner[i]] + '  B ' + ls[f.b.winner[i]];
+        pill(note, hover.x, hover.y - 30);
+      } else pill(hover.j + 1 + '회 · #' + (hover.i + 1), hover.x, hover.y - 30);
     }
-    dirty=false;
+    dirty = false;
   }
-  function find(ev){
-    const r=canvas.getBoundingClientRect(),x=ev.clientX-r.left,y=ev.clientY-r.top;
-    let best=Infinity,hit=null;
-    for(const p of hits){
-      const d=(x-p.x)**2+(y-p.y)**2;
-      if(p.rx){
-        if(Math.abs(x-p.x)<=p.rx&&Math.abs(y-p.y)<=p.ry)return p;
+
+  function find(ev) {
+    const r = canvas.getBoundingClientRect(),
+      x = ev.clientX - r.left,
+      y = ev.clientY - r.top;
+    let best = Infinity,
+      hit = null;
+    for (const p of hits) {
+      const d = (x - p.x) ** 2 + (y - p.y) ** 2;
+      if (p.rx) {
+        if (Math.abs(x - p.x) <= p.rx && Math.abs(y - p.y) <= p.ry) return p;
         continue;
       }
-      const penalty=(epoch===p.j?0:10)-(p.priority||0)*2;
-      if(d<(p.r||12)**2&&d+penalty<best){hit=p;best=d+penalty}
+      const penalty = (epoch === p.j ? 0 : 10) - (p.priority || 0) * 2;
+      if (d < (p.r || 12) ** 2 && d + penalty < best) {
+        hit = p;
+        best = d + penalty;
+      }
     }
     return hit;
   }
-  canvas.onpointerdown=ev=>{
-    canvas.setPointerCapture(ev.pointerId);hover=null;dirty=true;
-    drag={x:ev.clientX,y:ev.clientY,rot,tilt,moved:false};
+  canvas.onpointerdown = ev => {
+    canvas.setPointerCapture(ev.pointerId);
+    hover = null;
+    dirty = true;
+    drag = { x: ev.clientX, y: ev.clientY, rot, tilt, moved: false };
   };
-  canvas.onpointermove=ev=>{
-    if(!drag){
-      hover=find(ev);canvas.style.cursor=hover?'pointer':flat?'default':'grab';dirty=true;return;
+  canvas.onpointermove = ev => {
+    if (!drag) {
+      hover = find(ev);
+      canvas.style.cursor = hover ? 'pointer' : flat ? 'default' : 'grab';
+      dirty = true;
+      return;
     }
-    const dx=ev.clientX-drag.x,dy=ev.clientY-drag.y;
-    if(Math.hypot(dx,dy)>4)drag.moved=true;
-    if(!flat&&drag.moved){
-      rot=drag.rot+dx*.009;tilt=Math.max(-1.5,Math.min(1.5,drag.tilt+dy*.007));
-      dirty=true;
+    const dx = ev.clientX - drag.x,
+      dy = ev.clientY - drag.y;
+    if (Math.hypot(dx, dy) > 4) drag.moved = true;
+    if (!flat && drag.moved) {
+      rot = drag.rot + dx * 0.009;
+      tilt = Math.max(-1.5, Math.min(1.5, drag.tilt + dy * 0.007));
+      dirty = true;
     }
   };
-  canvas.onpointerup=ev=>{
-    if(drag&&!drag.moved){const p=find(ev);if(p?.filter!=null)filter(p.filter);else if(p)choose(p.j,p.i??glyph)}
-    drag=null;hover=null;dirty=true;
+  canvas.onpointerup = ev => {
+    if (drag && !drag.moved) {
+      const p = find(ev);
+      if (p?.filter != null) filter(p.filter);
+      else if (p) choose(p.j, p.i ?? glyph);
+    }
+    drag = null;
+    hover = null;
+    dirty = true;
   };
-  canvas.onpointerleave=()=>{hover=null;dirty=true};
-  canvas.onpointercancel=()=>{drag=null};
-  canvas.addEventListener('wheel',ev=>{
-    if(flat)return;
-    ev.preventDefault();zoom=Math.max(.53,Math.min(3,zoom*Math.exp(-ev.deltaY*.0015)));
-    hover=null;dirty=true;
-  },{passive:false});
-  new ResizeObserver(()=>{
-    W=canvas.clientWidth;H=canvas.clientHeight;dpr=Math.min(2,devicePixelRatio||1);
-    canvas.width=W*dpr;canvas.height=H*dpr;dirty=true;hover=null;
+  canvas.onpointerleave = () => {
+    hover = null;
+    dirty = true;
+  };
+  canvas.onpointercancel = () => {
+    drag = null;
+  };
+  canvas.addEventListener(
+    'wheel',
+    ev => {
+      if (flat) return;
+      ev.preventDefault();
+      zoom = Math.max(0.53, Math.min(3, zoom * Math.exp(-ev.deltaY * 0.0015)));
+      hover = null;
+      dirty = true;
+    },
+    { passive: false },
+  );
+  new ResizeObserver(() => {
+    W = canvas.clientWidth;
+    H = canvas.clientHeight;
+    dpr = Math.min(2, devicePixelRatio || 1);
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    dirty = true;
+    hover = null;
   }).observe(canvas);
-  function tick(now){
-    if(spin&&!drag&&!hover&&!flat&&now-last>30){rot+=Math.min(now-last,80)*.00021;last=now;dirty=true}
-    if(dirty)paint();
+
+  function tick(now) {
+    if (spin && !drag && !hover && !flat && now - last > 30) {
+      rot += Math.min(now - last, 80) * 0.00021;
+      last = now;
+      dirty = true;
+    }
+    if (dirty) paint();
     requestAnimationFrame(tick);
   }
   requestAnimationFrame(tick);
   return {
-    data(f){frames=f;for(const v of f)v.edges=[boundary(v.a),boundary(v.b)];dirty=true},
-    select(j,i){epoch=j;glyph=i;hover=null;dirty=true},
-    view(isFlat,data=null,drawing=null){trace=drawing;atlas=data;flat=isFlat;hover=null;dirty=true},
-    spin(on){spin=on},
-    reset(){rot=-1.35;tilt=.44;zoom=1;hover=null;dirty=true},
-    snapshot(){
-      hover=null;paint();
-      const out=document.createElement('canvas');out.width=canvas.width;out.height=canvas.height;
-      const g=out.getContext('2d');g.fillStyle=dark;g.fillRect(0,0,out.width,out.height);
-      g.drawImage(canvas,0,0);g.scale(dpr,dpr);
-      g.font='bold 14px sans-serif';g.fillStyle='#edf7ff';g.fillText('PARALLAX   /   '+(epoch+1)+'회',15,25);
-      g.font='12px sans-serif';
-      if(trace){
-        const [a,b]=trace.rows[epoch].models;
-        g.fillStyle='#e8efff';g.fillText(trace.title+'  ·  36회 중 '+trace.rows.filter(x=>x.diff).length+'회 불일치',15,46);
-        g.fillStyle=colors[0];g.fillText('A   '+a.label+'   '+scoreText(a.score),15,66);
-        g.fillStyle=colors[1];g.fillText('B   '+b.label+'   '+scoreText(b.score),130,66);
-        g.fillStyle='#c6d2df';g.fillText('높이  학습 회차     반지름  1위 점수     보라색  불일치',15,H-16);
+    data(f) {
+      frames = f;
+      for (const v of f) v.edges = [boundary(v.a), boundary(v.b)];
+      dirty = true;
+    },
+    select(j, i) {
+      epoch = j;
+      glyph = i;
+      hover = null;
+      dirty = true;
+    },
+    view(isFlat, data = null, drawing = null) {
+      trace = drawing;
+      atlas = data;
+      flat = isFlat;
+      hover = null;
+      dirty = true;
+    },
+    spin(on) {
+      spin = on;
+    },
+    reset() {
+      rot = -1.35;
+      tilt = 0.44;
+      zoom = 1;
+      hover = null;
+      dirty = true;
+    },
+    snapshot() {
+      hover = null;
+      paint();
+      const out = document.createElement('canvas');
+      out.width = canvas.width;
+      out.height = canvas.height;
+      const g = out.getContext('2d');
+      g.fillStyle = dark;
+      g.fillRect(0, 0, out.width, out.height);
+      g.drawImage(canvas, 0, 0);
+      g.scale(dpr, dpr);
+      g.font = 'bold 14px sans-serif';
+      g.fillStyle = '#edf7ff';
+      g.fillText('PARALLAX   /   ' + (epoch + 1) + '회', 15, 25);
+      g.font = '12px sans-serif';
+      if (trace) {
+        const [a, b] = trace.rows[epoch].models;
+        g.fillStyle = '#e8efff';
+        g.fillText(
+          trace.title + '  ·  36회 중 ' + trace.rows.filter(x => x.diff).length + '회 불일치',
+          15,
+          46,
+        );
+        g.fillStyle = colors[0];
+        g.fillText('A   ' + a.label + '   ' + scoreText(a.score), 15, 66);
+        g.fillStyle = colors[1];
+        g.fillText('B   ' + b.label + '   ' + scoreText(b.score), 130, 66);
+        g.fillStyle = '#c6d2df';
+        g.fillText('높이  학습 회차     반지름  1위 점수     보라색  불일치', 15, H - 16);
         return out;
       }
-      if(atlas){
-        const f=atlas.frames[epoch],ls=atlas.labels;
-        g.fillStyle='#e8efff';g.fillText(atlas.title+' · '+atlas.name(glyph)+'   A '+ls[f.a.winner[glyph]]+' / B '+ls[f.b.winner[glyph]],15,46);
-        g.fillText('불일치 '+f.diff.length+' / '+atlas.indices.length,15,65);
-        const legend=['둘 다 정답','A만 정답','B만 정답','서로 다른 오답','같은 오답'];
-        const palette=['#93b6d0','#62f6dd','#ff926b','#dda4ff','#ff658d'];
-        legend.forEach((s,i)=>{g.fillStyle=palette[i];g.fillText('● '+s,10+92*(i%3),H-28+17*Math.floor(i/3))});
+      if (atlas) {
+        const f = atlas.frames[epoch],
+          ls = atlas.labels;
+        g.fillStyle = '#e8efff';
+        g.fillText(
+          atlas.title +
+            ' · ' +
+            atlas.name(glyph) +
+            '   A ' +
+            ls[f.a.winner[glyph]] +
+            ' / B ' +
+            ls[f.b.winner[glyph]],
+          15,
+          46,
+        );
+        g.fillText('불일치 ' + f.diff.length + ' / ' + atlas.indices.length, 15, 65);
+        const legend = ['둘 다 정답', 'A만 정답', 'B만 정답', '서로 다른 오답', '같은 오답'];
+        const palette = ['#93b6d0', '#62f6dd', '#ff926b', '#dda4ff', '#ff658d'];
+        legend.forEach((s, i) => {
+          g.fillStyle = palette[i];
+          g.fillText('● ' + s, 10 + 92 * (i % 3), H - 28 + 17 * Math.floor(i / 3));
+        });
         return out;
       }
-      g.fillStyle=colors[0];g.fillText('● A ㅁ · B ㅇ',15,H-14);
-      g.fillStyle=colors[1];g.fillText('● A ㅇ · B ㅁ',116,H-14);
+      g.fillStyle = colors[0];
+      g.fillText('● A ㅁ · B ㅇ', 15, H - 14);
+      g.fillStyle = colors[1];
+      g.fillText('● A ㅇ · B ㅁ', 116, H - 14);
       return out;
-    }
+    },
   };
 }

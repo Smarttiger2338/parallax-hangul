@@ -158,6 +158,7 @@ node tests/atlas.cjs
 node tests/atlas.cjs same
 node tests/jamo.cjs
 node tests/check.cjs
+node tests/training.cjs
 ```
 
 
@@ -178,7 +179,9 @@ node tests/check.cjs
 | src/fixture.js | 재현용 초기 가중치, 학습 글자 매개변수와 순서 |
 | src/atlas.js, src/atlas-view.js | 51종의 검증 집계, 궤적 및 단면 |
 | src/scene.js | 공간 투영, 단면, 선택, PNG 렌더링 |
-| src/app.js | 학습 워커, 재생, 설정, CSV 저장 |
+| src/training.js | 학습 워커 실행과 실패 시 브라우저의 메인 스레드에서 재시도 |
+| scripts/models.cjs | 테스트와 공동 학습에 쓰는 모델 로더 |
+| src/app.js | 화면 전환, 재생, 설정, CSV 저장 |
 
 Node.js로 `node tests/jamo.cjs`를 실행하면 51종 학습, 합성 검증, 자모별 기준 모양 51개 인식과 출력 점수 합계를 검사합니다. `node tests/jamo.cjs 0.075 same`은 학습 순서가 같은 두 모델의 일치 여부를 검사합니다.
 

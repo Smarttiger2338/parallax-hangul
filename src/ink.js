@@ -1,106 +1,163 @@
-// Normalize the bounding box of the actual pen paths, preserving aspect ratio for individual jamo.
-// Syllables use separate horizontal and vertical scales with a stretch limit.
-// Supersample round line segments, then average coverage in each input cell.
-function rasterInk(strokes,radius=1.15,side=20){
-  let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
-  for(const stroke of strokes)for(const [x,y] of stroke){
-    x0=Math.min(x,x0);y0=Math.min(y,y0);x1=Math.max(x,x1);y1=Math.max(y,y1);
-  }
-  const span=Math.max(x1-x0,y1-y0);
-  if(span<.02)return null;
-  const S=side===20?5:3,N=side*S,r=radius*S,scale=13.2*S/span;
-  const sx=side===20?scale:19*S/Math.max(span*.65,x1-x0);
-  const sy=side===20?scale:19*S/Math.max(span*.65,y1-y0);
-  const pixels=new Float64Array(side*side),occupied=new Uint8Array(N*N);
-  function segment(ax,ay,bx,by){
-    const dx=bx-ax,dy=by-ay,length=dx*dx+dy*dy;
-    const left=Math.max(0,Math.floor(Math.min(ax,bx)-r)),right=Math.min(N,Math.ceil(Math.max(ax,bx)+r));
-    const top=Math.max(0,Math.floor(Math.min(ay,by)-r)),bottom=Math.min(N,Math.ceil(Math.max(ay,by)+r));
-    for(let y=top;y<bottom;y++){
-      for(let x=left;x<right;x++){
-        if(occupied[y*N+x])continue;
-        const u=x+.5-ax,v=y+.5-ay;
-        const t=length?Math.min(1,Math.max(0,(u*dx+v*dy)/length)):0;
-        if((u-t*dx)**2+(v-t*dy)**2<=r*r){
-          occupied[y*N+x]=1;
-          pixels[(y/S|0)*side+(x/S|0)]++;
+// 자모는 가로세로 비율을 유지한다. 완성형은 짧은 축의 기준 길이를 긴 축의 65% 이상으로 잡는다.
+function rasterInk(strokes, radius = 1.15, side = 20) {
+  let x0 = Infinity,
+    y0 = Infinity,
+    x1 = -Infinity,
+    y1 = -Infinity;
+  for (const stroke of strokes)
+    for (const [x, y] of stroke) {
+      x0 = Math.min(x, x0);
+      y0 = Math.min(y, y0);
+      x1 = Math.max(x, x1);
+      y1 = Math.max(y, y1);
+    }
+  const span = Math.max(x1 - x0, y1 - y0);
+  if (span < 0.02) return null;
+  const S = side === 20 ? 5 : 3,
+    N = side * S,
+    r = radius * S,
+    scale = (13.2 * S) / span;
+  const sx = side === 20 ? scale : (19 * S) / Math.max(span * 0.65, x1 - x0);
+  const sy = side === 20 ? scale : (19 * S) / Math.max(span * 0.65, y1 - y0);
+  const pixels = new Float64Array(side * side),
+    occupied = new Uint8Array(N * N);
+
+  function segment(ax, ay, bx, by) {
+    const dx = bx - ax,
+      dy = by - ay,
+      length = dx * dx + dy * dy;
+    const left = Math.max(0, Math.floor(Math.min(ax, bx) - r)),
+      right = Math.min(N, Math.ceil(Math.max(ax, bx) + r));
+    const top = Math.max(0, Math.floor(Math.min(ay, by) - r)),
+      bottom = Math.min(N, Math.ceil(Math.max(ay, by) + r));
+    for (let y = top; y < bottom; y++) {
+      for (let x = left; x < right; x++) {
+        if (occupied[y * N + x]) continue;
+        const u = x + 0.5 - ax,
+          v = y + 0.5 - ay;
+        const t = length ? Math.min(1, Math.max(0, (u * dx + v * dy) / length)) : 0;
+        if ((u - t * dx) ** 2 + (v - t * dy) ** 2 <= r * r) {
+          occupied[y * N + x] = 1;
+          pixels[((y / S) | 0) * side + ((x / S) | 0)]++;
         }
       }
     }
   }
-  for(const stroke of strokes){
-    let a,b;
-    for(const [u,v] of stroke){
-      const x=N/2+(u-(x0+x1)/2)*sx,y=N/2+(v-(y0+y1)/2)*sy;
-      segment(a??x,b??y,x,y);
-      a=x;b=y;
+  for (const stroke of strokes) {
+    let a, b;
+    for (const [u, v] of stroke) {
+      const x = N / 2 + (u - (x0 + x1) / 2) * sx,
+        y = N / 2 + (v - (y0 + y1) / 2) * sy;
+      segment(a ?? x, b ?? y, x, y);
+      a = x;
+      b = y;
     }
   }
-  for(let i=0;i<pixels.length;i++)pixels[i]/=S*S;
+  for (let i = 0; i < pixels.length; i++) pixels[i] /= S * S;
   return pixels;
 }
 
-function createPad(canvas,onInput,onStart){
-  const ctx=canvas.getContext('2d'),strokes=[];
-  const undo=document.getElementById('undo'),erase=document.getElementById('erase');
-  let pointer=null,pending=false,example=null;
-  const undoSample=()=>{example=null;onStart();refresh()};
-  function refresh(){
-    pending=false;
-    undo.disabled=erase.disabled=(!example&&!strokes.length)||pointer!==null;
-    undo.lastChild.textContent=example?'내 글씨로':'한 획 취소';
-    const visible=example?.paths||strokes;
-    document.getElementById('prompt').hidden=!!visible.length;
-    ctx.clearRect(0,0,720,720);
-    ctx.lineWidth=33;
-    ctx.lineCap=ctx.lineJoin='round';
-    ctx.strokeStyle='#e4fff9';ctx.shadowColor='#62f6dd60';ctx.shadowBlur=13;
-    for(const stroke of visible){
+function createPad(canvas, onInput, onStart) {
+  const ctx = canvas.getContext('2d'),
+    strokes = [];
+  const undo = document.getElementById('undo'),
+    erase = document.getElementById('erase');
+  let pointer = null,
+    pending = false,
+    example = null;
+  const undoSample = () => {
+    example = null;
+    onStart();
+    refresh();
+  };
+
+  function refresh() {
+    pending = false;
+    undo.disabled = erase.disabled = (!example && !strokes.length) || pointer !== null;
+    undo.querySelector('span').textContent = example ? '내 글씨로' : '한 획 취소';
+    const visible = example?.paths || strokes;
+    document.getElementById('prompt').hidden = !!visible.length;
+    ctx.clearRect(0, 0, 720, 720);
+    ctx.lineWidth = 33;
+    ctx.lineCap = ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#e4fff9';
+    ctx.shadowColor = '#62f6dd60';
+    ctx.shadowBlur = 13;
+    for (const stroke of visible) {
       ctx.beginPath();
-      ctx.moveTo(stroke[0][0]*720,stroke[0][1]*720);
-      for(const [x,y] of stroke)ctx.lineTo(x*720,y*720);
+      ctx.moveTo(stroke[0][0] * 720, stroke[0][1] * 720);
+      for (const [x, y] of stroke) ctx.lineTo(x * 720, y * 720);
       ctx.stroke();
     }
-    onInput(visible,example?.label);
+    onInput(visible, example?.label);
   }
-  function add(ev){
-    const rect=canvas.getBoundingClientRect();
-    if(!rect.width)return;
-    const unit=q=>Math.min(1,Math.max(0,q));
-    const stroke=strokes.at(-1);
-    const x=unit((ev.clientX-rect.left)/rect.width),y=unit((ev.clientY-rect.top)/rect.height);
-    const last=stroke.at(-1);
-    if(!last||Math.hypot(last[0]-x,last[1]-y)>.0015)stroke.push([x,y]);
-    if(!pending){pending=true;requestAnimationFrame(refresh)}
+
+  function add(ev) {
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width) return;
+    const unit = q => Math.min(1, Math.max(0, q));
+    const stroke = strokes.at(-1);
+    const x = unit((ev.clientX - rect.left) / rect.width),
+      y = unit((ev.clientY - rect.top) / rect.height);
+    const last = stroke.at(-1);
+    if (!last || Math.hypot(last[0] - x, last[1] - y) > 0.0015) stroke.push([x, y]);
+    if (!pending) {
+      pending = true;
+      requestAnimationFrame(refresh);
+    }
   }
-  canvas.onpointerdown=ev=>{
-    if(pointer!==null||ev.button!==0)return;
+  canvas.onpointerdown = ev => {
+    if (pointer !== null || ev.button !== 0) return;
     ev.preventDefault();
-    example=null;
-    pointer=ev.pointerId;
+    example = null;
+    pointer = ev.pointerId;
     canvas.setPointerCapture(pointer);
-    onStart();strokes.push([]);add(ev);
+    onStart();
+    strokes.push([]);
+    add(ev);
   };
-  canvas.onpointermove=ev=>{
-    if(ev.pointerId!==pointer)return;
-    const points=ev.getCoalescedEvents?.();
-    if(points?.length)points.forEach(add);else add(ev);
+  canvas.onpointermove = ev => {
+    if (ev.pointerId !== pointer) return;
+    const points = ev.getCoalescedEvents?.();
+    if (points?.length) points.forEach(add);
+    else add(ev);
   };
-  function finish(ev){
-    if(pointer!==ev.pointerId)return;
-    if(ev.type==='pointerup')add(ev);
-    pointer=null;
-    if(!pending)refresh();
+
+  function finish(ev) {
+    if (pointer !== ev.pointerId) return;
+    if (ev.type === 'pointerup') add(ev);
+    pointer = null;
+    if (!pending) refresh();
   }
-  canvas.onlostpointercapture=canvas.onpointerup=canvas.onpointercancel=finish;
-  undo.onclick=()=>{if(example)return undoSample();onStart();strokes.pop();refresh()};
-  erase.onclick=()=>{onStart();example=null;strokes.length=0;refresh()};
-  return (paths,label)=>{
-    if(!paths)return undoSample();
-    const points=paths.flat(),xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);
-    const left=Math.min(...xs),right=Math.max(...xs),top=Math.min(...ys),bottom=Math.max(...ys);
-    const scale=.65/Math.max(right-left,bottom-top);
-    example={label,paths:paths.map(s=>s.map(([x,y])=>[.5+(x-(right+left)/2)*scale,.5+(y-(top+bottom)/2)*scale]))};
+  canvas.onlostpointercapture = canvas.onpointerup = canvas.onpointercancel = finish;
+  undo.onclick = () => {
+    if (example) return undoSample();
+    onStart();
+    strokes.pop();
+    refresh();
+  };
+  erase.onclick = () => {
+    onStart();
+    example = null;
+    strokes.length = 0;
+    refresh();
+  };
+  return (paths, label) => {
+    if (!paths) return undoSample();
+    const points = paths.flat(),
+      xs = points.map(p => p[0]),
+      ys = points.map(p => p[1]);
+    const left = Math.min(...xs),
+      right = Math.max(...xs),
+      top = Math.min(...ys),
+      bottom = Math.max(...ys);
+    const scale = 0.65 / Math.max(right - left, bottom - top);
+    example = {
+      label,
+      paths: paths.map(s =>
+        s.map(([x, y]) => [0.5 + (x - (right + left) / 2) * scale, 0.5 + (y - (top + bottom) / 2) * scale]),
+      ),
+    };
     refresh();
   };
 }
