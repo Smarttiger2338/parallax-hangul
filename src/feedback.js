@@ -164,11 +164,21 @@ function createFeedback(kind, labels, classify) {
 }
 
 // 그림이 겹치면 이 브라우저에 저장된 정답을 유지한다.
+function downloadRecords(type, kind, entries) {
+  const format = 'parallax-' + type + '-v1';
+  const text = JSON.stringify({ format, kind, entries });
+  download(new Blob([text], { type: 'application/json' }), kind + '-' + type + '.json');
+}
+
 function mergeLessons(json, kind, adapter, labels) {
+  return mergeRecords(json, 'lessons', kind, adapter, labels, adapter.serialize());
+}
+
+function mergeRecords(json, type, kind, adapter, labels, existing) {
   const file = JSON.parse(json);
-  if (file?.format !== 'parallax-lessons-v1' || !Array.isArray(file.entries)) throw Error('format');
+  if (file?.format !== 'parallax-' + type + '-v1' || !Array.isArray(file.entries)) throw Error('format');
   if (file.kind !== kind) throw Error('mode');
-  const entries = adapter.serialize(),
+  const entries = existing.slice(),
     known = new Set(entries.map(e => e.data));
   for (const entry of file.entries) {
     if (

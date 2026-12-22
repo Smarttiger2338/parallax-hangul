@@ -168,6 +168,7 @@ function createCommunity({ tasks, custom, changed, history }) {
       const state = stateFor(kind);
       if (refresh && enabled) sync(state);
       return {
+        revision: state.revision || '',
         shared: state?.revision ? state.adapter : null,
         enabled,
         busy: !!state?.busy,

@@ -17,7 +17,7 @@
     <meta property="og:type" content="website" />
     <link rel="icon" href="src/icon.svg?v=2" type="image/svg+xml" />
     <link rel="stylesheet" href="src/style.css?v=4" />
-    <link rel="stylesheet" href="src/lab.css?v=2" />
+    <link rel="stylesheet" href="src/lab.css?v=3" />
   </head>
   <body>
     <svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -476,10 +476,30 @@
           <div class="labLine">
             <b id="testCount"></b><button id="testClear" class="border">평가 기록 지우기</button>
           </div>
+          <div class="labLine testFiles">
+            <button id="testBackup" class="border">평가 백업 저장</button>
+            <button id="testRestore" class="border">평가 백업 불러오기</button>
+            <input id="testFile" type="file" accept=".json,application/json" hidden />
+          </div>
+          <p>현재 모드의 평가 글씨만 옮깁니다. 같은 글씨가 있으면 기존 정답을 유지합니다.</p>
           <div id="testList"></div>
           <button id="moreTests" class="action border" hidden>기록 더 보기</button>
         </div>
       </section>
+    </dialog>
+    <dialog id="editTest">
+      <h2>평가 정답 수정</h2>
+      <form id="editTestForm">
+        <div class="labLine">
+          <div id="editPreview"></div>
+          <input id="editLabel" type="text" autocomplete="off" required aria-label="수정할 정답" />
+        </div>
+        <div id="editError" role="alert"></div>
+        <div class="labLine">
+          <button type="button" class="border dismiss">취소</button>
+          <button type="submit" class="border">수정 저장</button>
+        </div>
+      </form>
     </dialog>
     <dialog id="loadError">
       <h2>완성형 모델 로드 실패</h2>
@@ -567,6 +587,10 @@
       <p class="backupNote">
         백업과 삭제는 내 학습 기록에만 적용됩니다. 공유를 중단하려면 GitHub에서 제출한 이슈를 닫으세요.
       </p>
+      <div id="storageWarning" role="alert"></div>
+      <button id="retrySave" class="border" hidden>다시 시도</button>
+      <button id="rawBackup" class="border" hidden>원본 내려받기</button>
+      <button id="recoverLessons" class="border" hidden></button>
       <div id="backupMessage" role="status"></div>
       <div id="lessonList"></div>
       <button id="removeAll" class="action border" hidden></button>
@@ -728,17 +752,17 @@
     <script src="src/atlas.js?v=3"></script>
     <script src="src/atlas-view.js?v=4"></script>
     <script src="src/syllables.js?v=4"></script>
-    <script src="src/checkpoints.js?v=3"></script>
+    <script src="src/checkpoints.js?v=4"></script>
     <script src="src/block-atlas.js?v=4"></script>
     <script src="src/block-map.js?v=3"></script>
     <script src="src/ink-view.js?v=3"></script>
-    <script src="src/feedback.js?v=5"></script>
+    <script src="src/feedback.js?v=6"></script>
     <script src="src/contribution.js?v=3"></script>
-    <script src="src/community.js?v=6"></script>
-    <script src="src/coach.js?v=6"></script>
+    <script src="src/community.js?v=7"></script>
+    <script src="src/coach.js?v=7"></script>
     <script src="src/training.js?v=4"></script>
     <script src="src/analysis.js?v=2"></script>
-    <script src="src/lab.js?v=2"></script>
-    <script src="src/app.js?v=7"></script>
+    <script src="src/lab.js?v=3"></script>
+    <script src="src/app.js?v=8"></script>
   </body>
 </html>

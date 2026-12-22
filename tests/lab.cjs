@@ -85,3 +85,74 @@ for (const button of [tabs.get('heat'), $('openHeat')]) {
   assert.match($('heatNote').textContent, /^결/);
 }
 console.log('두 히트맵 경로, 선택 칸, 처음 글자로 돌아가기 확인');
+
+async function checkEvaluation() {
+  const { createFeedback, createEvaluation } = require('../scripts/models.cjs');
+  const classify = (x, adjust, at) => atlas.classify(x, adjust, at);
+  const personal = createFeedback('block', blocks.labels, classify);
+  const key = 'parallax.evaluation.v1.block';
+  const storage = new Map();
+  let backup;
+  Object.assign(context, {
+    localStorage: {
+      getItem: k => storage.get(k) ?? null,
+      setItem: (k, v) => storage.set(k, v),
+      removeItem: k => storage.delete(k),
+    },
+    performance,
+    Blob,
+    atob,
+    btoa,
+    createEvaluation,
+    pct: n => n * 100 + '%',
+    download(blob, name) {
+      assert.equal(name, 'block-evaluation.json');
+      backup = blob;
+    },
+  });
+  vm.runInNewContext(fs.readFileSync('src/feedback.js', 'utf8'), context);
+  context.coach.evaluation = () => ({ personal, classify, labels: blocks.labels, errorText: '잘못된 정답' });
+  $('analysis').open = true;
+  $('testTable').removeAttribute = () => {};
+  $('editLabel').select = $('editTest').close = () => {};
+  const data = personal.encode(blocks.image(blocks.index('한')));
+  storage.set(key, JSON.stringify([{ data, label: '글' }]));
+  tabs.get('effects').onclick();
+  $('testList').children[0].children[2].onclick();
+  const event = { preventDefault() {} };
+  $('editLabel').value = 'ㅁ';
+  $('editTestForm').onsubmit(event);
+  assert.equal($('editError').textContent, '잘못된 정답');
+  $('editLabel').value = '한';
+  $('editTestForm').onsubmit(event);
+  assert.equal(JSON.parse(storage.get(key))[0].label, '한');
+  $('testBackup').onclick();
+  const json = await backup.text();
+  const payload = JSON.parse(json);
+  assert.deepEqual(payload, {
+    format: 'parallax-evaluation-v1',
+    kind: 'block',
+    entries: [{ data, label: '한' }],
+  });
+  $('testList').children[0].children[3].onclick();
+  assert.ok(!storage.has(key));
+  const restore = file => $('testFile').onchange({ target: { files: [file] } });
+  await restore(backup);
+  assert.deepEqual(JSON.parse(storage.get(key)), payload.entries);
+  for (const change of [
+    { kind: 'jamo' },
+    { format: 'parallax-lessons-v1' },
+    { entries: [{ label: '한', data: 'bad' }] },
+    { entries: [{ label: 'ㅁ', data }] },
+    { entries: [{ label: '글', data: data + '\n' }] },
+  ]) {
+    await restore(new Blob([JSON.stringify({ ...payload, ...change })]));
+    assert.deepEqual(JSON.parse(storage.get(key)), payload.entries);
+  }
+  assert.equal(personal.count, 0);
+  console.log('평가 정답 수정, 백업·복원, 중복 및 학습 기록 분리 확인');
+}
+checkEvaluation().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

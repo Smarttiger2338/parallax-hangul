@@ -11,12 +11,13 @@ function decodeCheckpoints(bytes) {
   );
 }
 
+const blockWeightsVersion = 1;
 async function loadCheckpoints() {
   if (!window.DecompressionStream) throw Error('decompression');
   // file://에서도 열 수 있도록 가중치는 일반 스크립트로 읽는다.
   await new Promise((resolve, reject) => {
     const tag = document.createElement('script');
-    tag.src = 'src/block-weights.js?v=1';
+    tag.src = 'src/block-weights.js?v=' + blockWeightsVersion;
     tag.onload = () => {
       tag.remove();
       resolve();

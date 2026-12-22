@@ -380,15 +380,44 @@
 #testList div {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 5px;
   background: #0b121c;
   border-radius: 8px;
 }
 #testList canvas {
   width: 40px;
 }
-#testList button {
+#testList button:first-of-type {
   margin-left: auto;
+}
+#testList button {
+  padding-inline: 8px;
+  min-height: 38px;
+}
+
+.testFiles {
+  flex-wrap: wrap;
+}
+.testFiles button {
+  flex: 1;
+  white-space: nowrap;
+}
+#editPreview canvas {
+  width: 76px;
+}
+#editLabel {
+  width: 8em;
+  min-width: 0;
+  font-size: 16px;
+}
+#editError,
+#storageWarning:not(:empty) {
+  color: #ffd09b;
+  font-size: 14px;
+  margin: 10px 0;
+}
+#lessons > button.border {
+  margin-bottom: 8px;
 }
 @media (max-width: 520px) {
   #testTable th {

@@ -9,4 +9,6 @@ work/
 *.log
 *.csv
 *-lessons.json
+*-evaluation.json
+parallax-*-original.txt
 _site/

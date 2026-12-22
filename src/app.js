@@ -14,8 +14,18 @@ const blocks = createBlocks(jamo, rasterInk);
 const scene = createScene($('space'), select, filterLetter);
 const K = jamo.labels.length;
 
-let blockMode = !['#vol', '#map', '#vowels', '#consonants', '#draw', '#binary'].includes(location.hash);
-let isMulticlass = location.hash !== '#binary';
+function route(hash, view) {
+  const all = hash !== '#binary';
+  const syllables = all && !['#vol', '#map', '#vowels', '#consonants', '#draw'].includes(hash);
+  const write = view === 'draw' || hash === '#draw' || hash === '#write-block';
+  const mode = write ? 'write' : view === 'map' || hash === '#map' ? 'map' : 'vol';
+  const group = hash === '#vowels' ? -3 : hash === '#consonants' ? -2 : -1;
+  return { all, syllables, mode, group };
+}
+
+const initial = route(location.hash, params.get('view'));
+let blockMode = initial.syllables;
+let isMulticlass = initial.all;
 const inAtlas = () => isMulticlass && !writing;
 const visibleFrames = () => (isMulticlass ? view.frames : frames);
 
@@ -33,7 +43,8 @@ let blockView = null;
 let binaryEpoch = isMulticlass ? 16 : epoch;
 let letterEpoch = isMulticlass && !blockMode ? epoch : 35;
 let blockEpoch = 35;
-let binaryGlyph = blockMode ? 556 : param('id', 0, 1024, 556);
+let binaryGlyph = initial.all ? 556 : param('id', 0, 1024, 556);
+const initialLetterId = initial.all && !initial.syllables ? param('id', 0, K * 40 - 1, -1) : -1;
 let letterGlyph = null;
 let blockGlyph = null;
 
@@ -47,14 +58,12 @@ let paths = [];
 let sampleName = '';
 let ink = null;
 let results = null;
+let experimentTime;
 
 let config = { mode: 'base', rate: 0.075, seed: 42 };
 const groupNames = { '-1': 'all', '-2': 'consonants', '-3': 'vowels' };
-let filterIndex = -1;
-if (location.hash === '#vowels') filterIndex = -3;
-if (location.hash === '#consonants') filterIndex = -2;
+let filterIndex = initial.all && !initial.syllables ? param('group', -3, K - 1, initial.group) : -1;
 if (!blockMode) {
-  filterIndex = param('group', -3, K - 1, filterIndex);
   if (['custom', 'same'].includes(params.get('order'))) config.mode = params.get('order');
   config.seed = param('seed', 0, 999999, 42);
   if ([0.025, 0.075, 0.15, 0.3].includes(+params.get('rate'))) config.rate = +params.get('rate');
@@ -319,6 +328,7 @@ function taskKind() {
 
 function refreshInk() {
   ink = blockMode ? blocks.pixels(paths) : rasterInk(paths, isMulticlass ? 0.79 : 1.15);
+  experimentTime = new Date().toISOString();
   coach.visible(writing);
   results = writing && view ? coach.classify(taskKind(), ink, sampleName) : null;
   $('traceOpen').disabled = !results;
@@ -640,8 +650,8 @@ async function prepareBlocks() {
   }
 }
 
-async function switchTask(all, syllables = false) {
-  if (isMulticlass === all && blockMode === syllables) return;
+async function switchTask(all, syllables = false, mode = currentView()) {
+  if (isMulticlass === all && blockMode === syllables) return setView(mode);
   if (syllables && !blockAtlas) {
     stop();
     if (!(await prepareBlocks())) return;
@@ -658,15 +668,31 @@ async function switchTask(all, syllables = false) {
   else epoch = isMulticlass ? letterEpoch : binaryEpoch;
   if (blockMode) {
     view = blockView;
-    setView(currentView());
-  } else await train();
+    setView(mode);
+  } else await train(mode);
 }
-$('syllables').onclick = () => switchTask(true, true);
-$('allLetters').onclick = () => switchTask(true);
-$('twoLetters').onclick = () => switchTask(false);
-for (const id of ['map', 'write', 'trace']) $(id).onclick = () => setView(id);
-$('vol').onclick = () => setView(writing && !tracking && results ? 'trace' : 'vol');
-$('traceOpen').onclick = () => setView('trace');
+
+function syncAddress() {
+  if (location.protocol === 'file:' || !view || $('loadError').open) return;
+  history.replaceState(null, '', experimentURL());
+}
+
+function chooseTask(all, syllables = false) {
+  const url = location.href;
+  navigation = switchTask(all, syllables).then(() => {
+    if (location.href === url) syncAddress();
+  });
+}
+function chooseView(mode) {
+  setView(mode);
+  syncAddress();
+}
+$('syllables').onclick = () => chooseTask(true, true);
+$('allLetters').onclick = () => chooseTask(true);
+$('twoLetters').onclick = () => chooseTask(false);
+for (const id of ['map', 'write', 'trace']) $(id).onclick = () => chooseView(id);
+$('vol').onclick = () => chooseView(writing && !tracking && results ? 'trace' : 'vol');
+$('traceOpen').onclick = () => chooseView('trace');
 
 function setRotation(value) {
   rotating = value;
@@ -731,7 +757,10 @@ $('config').onsubmit = ev => {
   $('options').close();
   coach.invalidate();
   config = { mode: $('mode').value, rate: +$('rate').value, seed: +$('seed').value };
-  train();
+  const url = location.href;
+  navigation = train().then(() => {
+    if (location.href === url) syncAddress();
+  });
 };
 
 function download(blob, name) {
@@ -741,7 +770,7 @@ function download(blob, name) {
   anchor.href = url;
   anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
-  $('save').close();
+  if ($('save').open) $('save').close();
 }
 
 function inkSnapshot() {
@@ -781,35 +810,61 @@ $('png').onclick = () => {
   const image = writing && !tracking ? inkSnapshot() : scene.snapshot();
   image.toBlob(blob => download(blob, name));
 };
+function exportContext() {
+  const kind = taskKind();
+  const source = !writing ? 'validation' : sampleName ? 'example' : 'handwriting';
+  const metadata =
+    source === 'handwriting'
+      ? coach.metadata(kind)
+      : {
+          personal_applied: 0,
+          personal_count: 0,
+          community_applied: 0,
+          community_count: 0,
+          community_revision: '',
+        };
+  const version = blockMode ? blockWeightsVersion : trainingKey(config).split('/')[0];
+  return {
+    experiment_at: experimentTime,
+    model_version: kind + '-v' + version,
+    source,
+    ...metadata,
+  };
+}
+
 $('csv').onclick = () => {
+  const context = exportContext();
+  const columns = ',' + Object.keys(context).join(',');
+  const values = ',' + Object.values(context).join(',');
   const seedB = config.mode === 'custom' ? config.seed : '';
   const example = writing && sampleName ? 'example-' + sampleName + '.csv' : '';
   if (blockMode) {
     const header = writing
       ? 'epoch,A_label,A_score,B_label,B_score,disagree'
       : 'epoch,reference,A_label,A_score,A_target,B_label,B_score,B_target,disagree';
-    const chunks = ['\ufeff' + header + '\r\n'];
+    const chunks = ['\ufeff' + header + columns + '\r\n'];
     if (writing)
       results.forEach(({ a, b, diff }, j) =>
-        chunks.push([j + 1, a.label, a.score, b.label, b.score, +diff].join(',') + '\r\n'),
+        chunks.push([j + 1, a.label, a.score, b.label, b.score, +diff].join(',') + values + '\r\n'),
       );
     else
       view.frames.forEach(({ a, b }, j) => {
         const label = blocks.labels;
         chunks.push(
           view.indices
-            .map(i =>
-              [
-                j + 1,
-                label[i],
-                label[a.winner[i]],
-                a.score[i],
-                a.target[i],
-                label[b.winner[i]],
-                b.score[i],
-                b.target[i],
-                +(a.winner[i] !== b.winner[i]),
-              ].join(','),
+            .map(
+              i =>
+                [
+                  j + 1,
+                  label[i],
+                  label[a.winner[i]],
+                  a.score[i],
+                  a.target[i],
+                  label[b.winner[i]],
+                  b.score[i],
+                  b.target[i],
+                  +(a.winner[i] !== b.winner[i]),
+                ].join(',') + values,
             )
             .join('\r\n') + '\r\n',
         );
@@ -822,7 +877,8 @@ $('csv').onclick = () => {
   }
   if (inAtlas()) {
     const data = [
-      'mode,seed_B,initial_rate,epoch,reference,sample,A_label,B_label,A_top_score,B_top_score,A_reference_score,B_reference_score,disagree',
+      'mode,seed_B,initial_rate,epoch,reference,sample,A_label,B_label,A_top_score,B_top_score,A_reference_score,B_reference_score,disagree' +
+        columns,
     ];
     const ls = jamo.labels;
     view.frames.forEach(({ a, b }, j) => {
@@ -842,7 +898,7 @@ $('csv').onclick = () => {
             a.target[i],
             b.target[i],
             +(a.winner[i] !== b.winner[i]),
-          ].join(','),
+          ].join(',') + values,
         );
       }
     });
@@ -855,14 +911,14 @@ $('csv').onclick = () => {
   if (isMulticlass) {
     const header = ['mode', 'seed_B', 'initial_rate', 'epoch', 'A_label', 'B_label', 'disagree'];
     for (const m of ['A', 'B']) for (const c of jamo.labels) header.push(m + '_' + c);
-    const data = [header.join(',')];
+    const data = [header.join(',') + columns];
     results.forEach(({ a, b, diff }, j) => {
       const row = [config.mode, seedB, config.rate, j + 1, a.label, b.label, +diff];
       for (const pred of [a, b]) {
         const probs = new Map(pred.ranked.map(p => [p.label, p.score]));
         for (const c of jamo.labels) row.push(probs.get(c));
       }
-      data.push(row.join(','));
+      data.push(row.join(',') + values);
     });
     download(
       new Blob(['\ufeff' + data.join('\r\n')], { type: 'text/csv;charset=utf-8' }),
@@ -871,19 +927,22 @@ $('csv').onclick = () => {
     return;
   }
   if (writing) {
-    const data = ['mode,seed_B,learning_rate,epoch,A_score_circle,B_score_circle,A_label,B_label,disagree'];
+    const data = [
+      'mode,seed_B,learning_rate,epoch,A_score_circle,B_score_circle,A_label,B_label,disagree' + columns,
+    ];
     results.forEach(({ a, b, diff }, j) =>
       data.push(
         [config.mode, seedB, config.rate, j + 1, a, b, binaryLabel(a), binaryLabel(b), Number(diff)].join(
           ',',
-        ),
+        ) + values,
       ),
     );
     download(new Blob(['\ufeff' + data.join('\r\n')], { type: 'text/csv;charset=utf-8' }), 'handwriting.csv');
     return;
   }
   const rows = [
-    'mode,seed_B,learning_rate,epoch,glyph_id,roundness,width_px,A_score_circle,B_score_circle,A_label,B_label,disagree',
+    'mode,seed_B,learning_rate,epoch,glyph_id,roundness,width_px,A_score_circle,B_score_circle,A_label,B_label,disagree' +
+      columns,
   ];
   frames.forEach(({ a, b }, j) => {
     for (let i = 0; i < a.length; i++)
@@ -901,17 +960,18 @@ $('csv').onclick = () => {
           binaryLabel(a[i]),
           binaryLabel(b[i]),
           Number(binaryLabel(a[i]) !== binaryLabel(b[i])),
-        ].join(','),
+        ].join(',') + values,
       );
   });
   download(new Blob(['\ufeff' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8' }), 'predictions.csv');
 };
 
-async function train() {
+async function train(mode = currentView()) {
   stop();
   busy('두 모델 학습 중');
   $('play').disabled = true;
 
+  coach.visible(false);
   view = null;
   record = null;
   if (isMulticlass) {
@@ -925,7 +985,7 @@ async function train() {
     view = atlas.subset(filterIndex);
     if (letterGlyph === null) {
       const frame = view.frames[letterEpoch];
-      const id = param('id', 0, K * 40 - 1, -1);
+      const id = initialLetterId;
       letterGlyph = view.indices.includes(id) ? id : (frame.diff[0] ?? frame.misses[0] ?? view.indices[0]);
     }
   } else {
@@ -947,7 +1007,7 @@ async function train() {
   $('loading').hidden = true;
   $('play').disabled = false;
   document.querySelector('main').inert = false;
-  setView(currentView());
+  setView(mode);
 }
 
 // 공유 주소에 개인 필체가 들어가지 않도록 손글씨 모드는 빈 입력판으로 연다.
@@ -994,8 +1054,7 @@ $('share').hidden = location.protocol === 'file:';
 $('loadError').oncancel = ev => ev.preventDefault();
 $('retry').onclick = () => {
   $('loadError').close();
-  if (blockMode) start();
-  else switchTask(true, true);
+  navigation = blockMode ? start() : switchTask(true, true);
 };
 $('fallback').onclick = () => {
   $('loadError').close();
@@ -1003,8 +1062,8 @@ $('fallback').onclick = () => {
   document.querySelector('main').inert = false;
   if (blockMode) {
     blockMode = false;
-    start();
-  } else if (!isMulticlass) switchTask(true);
+    navigation = start();
+  } else if (!isMulticlass) navigation = switchTask(true);
   else setView(writing ? 'write' : flat ? 'map' : 'vol');
 };
 
@@ -1026,11 +1085,21 @@ async function start() {
     blockGlyph = id;
     view = blockView;
   }
-  const mode = params.get('view');
-  if (mode === 'draw' || ['#draw', '#write-block'].includes(location.hash)) setView('write');
-  else if (mode === 'map' || location.hash === '#map') setView('map');
-  else setView('vol');
-  if (!blockMode) train();
+  if (blockMode) setView(initial.mode);
+  else await train(initial.mode);
 }
 setupAnalysis();
-start();
+let navigation = start();
+window.addEventListener('hashchange', () => {
+  const url = location.href;
+  navigation = navigation.then(async () => {
+    if (url !== location.href) return;
+    for (const modal of document.querySelectorAll('dialog[open]')) modal.close();
+    const { all, syllables, mode, group } = route(location.hash);
+    await switchTask(all, syllables, mode);
+    if (url !== location.href || $('loadError').open) return;
+    if (all && !syllables && !writing && group !== filterIndex) filterLetter(group);
+    // 이전 링크의 id, group, level이 다른 실험에 남지 않도록 한다.
+    if (location.search) syncAddress();
+  });
+});
