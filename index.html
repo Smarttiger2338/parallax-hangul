@@ -16,7 +16,7 @@
     />
     <meta property="og:type" content="website" />
     <link rel="icon" href="src/icon.svg?v=2" type="image/svg+xml" />
-    <link rel="stylesheet" href="src/style.css?v=3" />
+    <link rel="stylesheet" href="src/style.css?v=4" />
   </head>
   <body>
     <svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -77,6 +77,7 @@
     </header>
     <div id="notice" role="status" hidden></div>
     <noscript>PARALLAX를 실행하려면 JavaScript가 필요합니다.</noscript>
+    <div id="loading" role="status" hidden></div>
     <main inert>
       <section class="workspace">
         <div class="stage">
@@ -254,7 +255,6 @@
             </button>
           </div>
           <div id="hint">드래그로 회전 · 스크롤로 확대 · 점 선택</div>
-          <div id="loading" role="status">모델 불러오는 중</div>
         </div>
         <aside>
           <div class="row">
@@ -361,8 +361,8 @@
       <div id="sharedSamples"></div>
       <h3>손글씨 공유</h3>
       <p>
-        학습 기록에서 한 장을 골라 GitHub에 공개 이슈로 제출하세요. 검사를 통과한 글씨는 다음 배포부터
-        반영됩니다. 결과를 받는 데는 로그인이 필요 없습니다.
+        학습 기록에서 글씨 한 장을 골라 GitHub 공개 이슈로 올리세요. 검사를 통과하면 다음 배포 때 반영됩니다.
+        GitHub 로그인은 글씨를 올릴 때만 필요합니다.
       </p>
       <button id="chooseLesson" class="action"></button>
       <p class="fine">
@@ -547,13 +547,12 @@
           <svg><use href="#close" /></svg>
         </button>
       </div>
-      <p>현재 실험의 결과를 이 기기에 저장합니다.</p>
       <button id="png" class="action">현재 시각화 저장 · PNG</button>
       <button id="csv" class="border action">전체 판정 기록 저장 · CSV</button>
     </dialog>
     <script src="src/fixture.js?v=3"></script>
     <script src="src/network.js?v=3"></script>
-    <script src="src/scene.js?v=3"></script>
+    <script src="src/scene.js?v=4"></script>
     <script src="src/ink.js?v=3"></script>
     <script src="src/jamo.js?v=3"></script>
     <script src="src/atlas.js?v=3"></script>
@@ -568,6 +567,6 @@
     <script src="src/community.js?v=4"></script>
     <script src="src/coach.js?v=4"></script>
     <script src="src/training.js?v=3"></script>
-    <script src="src/app.js?v=4"></script>
+    <script src="src/app.js?v=5"></script>
   </body>
 </html>

@@ -1,6 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
+const formatCount = new Intl.NumberFormat('ko-KR').format;
 
 function param(key, min, max, fallback) {
   const x = Number(params.get(key));
@@ -141,7 +142,7 @@ function updateBars() {
   rows.forEach((f, j) => {
     const b = bars[j];
     b.style.setProperty('--height', (f.diff.length ? Math.max(4, (100 * f.diff.length) / max) : 1) + '%');
-    b.title = j + 1 + '회 · 불일치 ' + f.diff.length + '개';
+    b.title = j + 1 + '회 · 불일치 ' + formatCount(f.diff.length) + '개';
     b.setAttribute('aria-label', b.title);
   });
 }
@@ -237,12 +238,10 @@ function showGlyph(i) {
   if (writing) {
     $('sampleTitle').textContent = sampleName ? '예시 글자 · ' + sampleName : '내 손글씨';
     $('id').textContent = side + ' × ' + side + ' px';
-    $('roundness').textContent =
-      ink && coach.count
-        ? '내 학습 적용 · ' + coach.count + '개'
-        : ink
-          ? '크기·위치 자동 보정'
-          : '입력 대기 중';
+    let detail = '';
+    if (ink)
+      detail = coach.count ? '내 학습 적용 · ' + formatCount(coach.count) + '개' : '크기·위치 자동 보정';
+    $('roundness').textContent = detail;
     $('width').textContent = epoch + 1 + '회차';
     return;
   }
@@ -392,17 +391,18 @@ function draw() {
   if (!view) return;
   const rows = visibleFrames(),
     f = rows[epoch],
-    n = inAtlas() ? view.indices.length : 1025;
+    n = inAtlas() ? view.indices.length : 1025,
+    total = formatCount(n);
   if (inAtlas()) {
     if (!record || record.index !== glyph)
       record = { index: glyph, ...(blockMode ? blockAtlas : atlas).record(glyph) };
     for (const key of ['A', 'B']) {
-      const correct = f['right' + key].toLocaleString('ko-KR');
-      $('count' + key).textContent = key + ' 정답  ' + correct + ' / ' + n.toLocaleString('ko-KR');
+      const correct = formatCount(f['right' + key]);
+      $('count' + key).textContent = key + ' 정답  ' + correct + ' / ' + total;
     }
   }
   $('percent').textContent = ((100 * f.diff.length) / n).toFixed(1);
-  $('amount').textContent = n.toLocaleString('ko-KR') + '개 중 ' + f.diff.length + '개';
+  $('amount').textContent = total + '개 중 ' + formatCount(f.diff.length) + '개';
   if (tracking) $('traceEpoch').textContent = epoch + 1 + '회차 / 36회';
   $('current').textContent = epoch + 1;
   $('scrub').value = epoch + 1;
@@ -444,7 +444,7 @@ function draw() {
   });
   $('cursor').setAttribute('d', 'M' + (1000 * epoch) / 35 + ' 0v100');
   if (writing) $('peak').textContent = isMulticlass ? 'A 실선 · B 점선' : 'A 실선 · B 점선 · 기준 50%';
-  else $('peak').textContent = '최대 ' + Math.max(...rows.map(r => r.diff.length)) + '개';
+  else $('peak').textContent = '최대 ' + formatCount(Math.max(...rows.map(r => r.diff.length))) + '개';
   $('export').disabled = !hasInput;
   $('share').disabled = false;
   showGlyph(glyph);
@@ -617,8 +617,8 @@ function modeLabel() {
 function busy(message) {
   document.querySelector('main').inert = true;
   $('settings').disabled = $('share').disabled = $('export').disabled = true;
-  $('loading').hidden = false;
   $('loading').textContent = message;
+  $('loading').hidden = false;
 }
 
 async function prepareBlocks() {

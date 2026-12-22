@@ -460,7 +460,11 @@ function createScene(canvas, choose, filter) {
           15,
           46,
         );
-        g.fillText('불일치 ' + f.diff.length + ' / ' + atlas.indices.length, 15, 65);
+        g.fillText(
+          '불일치 ' + formatCount(f.diff.length) + ' / ' + formatCount(atlas.indices.length),
+          15,
+          65,
+        );
         const legend = ['둘 다 정답', 'A만 정답', 'B만 정답', '서로 다른 오답', '같은 오답'];
         const palette = ['#93b6d0', '#62f6dd', '#ff926b', '#dda4ff', '#ff658d'];
         legend.forEach((s, i) => {
