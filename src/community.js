@@ -12,12 +12,12 @@ function createCommunity({tasks,custom,changed,history}){
     get('communityButton').textContent='공동 학습  '+(!enabled?'꺼짐':!remote?'로컬':busy&&!revision?'연결 중':error&&!revision?'재시도':count+'개')+'  ›';
     get('communityMode').textContent=tasks[kind].name+' · '+count+'개';
     get('syncCommunity').disabled=busy||!remote;
-    get('communityStatus').textContent=!remote?'배포된 사이트에서 공동 학습을 사용할 수 있어요.':
-      busy?'최신 학습 결과를 확인하고 있어요.':
-      error?(revision?'연결 실패 · 마지막으로 불러온 결과를 유지해요.':'공동 학습을 불러오지 못했어요. 개인 학습은 쓸 수 있어요.'):
-      !enabled?'공동 학습을 끈 상태예요.':
-      !count?'아직 이 모드에 반영된 글씨가 없어요. 첫 글자를 가르쳐 보세요.':
-      '두 AI의 손글씨 판정과 3D에 적용 중이에요. 예시와 검증 점수는 그대로예요.';
+    get('communityStatus').textContent=!remote?'공동 학습은 웹사이트에서 이용할 수 있습니다.':
+      busy?'최신 학습 결과 확인 중':
+      error?(revision?'연결 실패 · 이전 결과 유지':'공동 학습 연결 실패 · 개인 학습 가능'):
+      !enabled?'공동 학습 꺼짐':
+      !count?'이 모드에 반영된 글씨가 없습니다.':
+      '손글씨 판정과 3D에 적용 중입니다. 예시와 검증 점수는 그대로입니다.';
     if(get('community').open){
       const list=get('sharedSamples');
       list.replaceChildren();

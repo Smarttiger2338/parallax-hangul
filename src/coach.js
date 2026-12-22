@@ -48,10 +48,10 @@ function createCoach({tasks,redraw,format,custom}){
     apply.checked=applied;
     get('applyWrap').hidden=!adapter.count;
     get('chooseLesson').disabled=!adapter.count;
-    get('chooseLesson').textContent=adapter.count?'공유할 글씨 선택 · '+adapter.count+'개':'먼저 내 글씨를 학습시켜 주세요';
-    get('lessonHint').textContent=isExample?'내 글씨로 돌아가서 직접 쓴 글자를 학습시켜 보세요.':
-      !saved?'브라우저 저장 실패 · 이 탭에서만 적용돼요.':
-      '내 기록은 이 기기에 저장돼요. 공유는 선택할 수 있어요.';
+    get('chooseLesson').textContent=adapter.count?'공유할 글씨 선택 · '+adapter.count+'개':'공유할 학습 기록 없음';
+    get('lessonHint').textContent=isExample?'직접 쓴 글씨만 학습할 수 있습니다.':
+      !saved?'저장 실패 · 현재 탭에서만 적용':
+      '개인 기록은 이 브라우저에만 저장됩니다.';
   }
   function classify(kind,x,example,ready){
     active=true;
@@ -108,7 +108,7 @@ function createCoach({tasks,redraw,format,custom}){
     get('removeAll').hidden=!records.length;
     get('removeAll').textContent='이 모드의 학습 기록 모두 지우기';
     get('removeAll').onclick=()=>{
-      get('removeAll').textContent='다시 누르면 학습 기록이 삭제돼요';
+      get('removeAll').textContent='한 번 더 누르면 모두 삭제됩니다';
       get('removeAll').onclick=()=>remove([]);
     };
     function remove(remaining){
@@ -159,8 +159,8 @@ function createCoach({tasks,redraw,format,custom}){
         adapter.restore(list);
         save();clearReport();redraw();showHistory();
       }
-      output.textContent=added?'학습 기록 '+added+'개를 추가했어요.':'모든 그림이 이미 저장되어 있어요.';
-      if(!state.saved)output.textContent+=' 저장 공간이 부족해 이 탭에만 적용했어요.';
+      output.textContent=added?'학습 기록 '+added+'개를 추가했습니다.':'모두 저장된 글씨입니다.';
+      if(!state.saved)output.textContent+=' 저장 공간이 부족해 현재 탭에서만 적용됩니다.';
     }catch(err){
       output.textContent=err.message==='mode'?'백업과 같은 모드를 선택한 뒤 불러오세요.':
         err.message==='size'?'5MB 이하인 백업 파일을 선택하세요.':'올바른 Parallax 학습 백업을 선택하세요.';

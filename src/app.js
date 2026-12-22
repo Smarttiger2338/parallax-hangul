@@ -338,8 +338,8 @@ function setView(mode){
   $('settings').disabled=blockMode;
   $('twoLetters').setAttribute('aria-pressed',!allLetters);
   $('pick').hidden=!multi();
-  $('prompt').querySelector('b').textContent=blockMode?'한글 한 글자를 그려보세요':multi()?'자음이나 모음을 그려보세요':'ㅁ 또는 ㅇ을 그려보세요';
-  $('prompt').querySelector('span').textContent=blockMode?'가부터 힣까지 · 11,172자':multi()?'자음 30종 · 모음 21종':'그리는 동안 두 모델이 바로 판정해요';
+  $('prompt').querySelector('b').textContent=blockMode?'한 글자를 쓰세요':multi()?'자음이나 모음 하나를 쓰세요':'ㅁ 또는 ㅇ을 쓰세요';
+  $('prompt').querySelector('span').textContent=blockMode?'가부터 힣까지 · 11,172자':multi()?'자음 30종 · 모음 21종':'모델 A와 B의 ㅇ 점수 비교';
   $('scores').setAttribute('aria-label',multi()?'회차별 1위 글자 점수, A 실선과 B 점선':'회차별 ㅇ 점수, A 실선과 B 점선');
   refreshInk();
   document.querySelector('main').classList.toggle('drawing',writing&&!tracking);
@@ -605,7 +605,7 @@ $('share').onclick=async()=>{
   const link=experimentURL();
   try{
     await navigator.clipboard.writeText(link);
-    $('notice').textContent=writing?'빈 입력판 링크를 복사했어요. 내 글씨는 공유되지 않아요.':'선택한 글자와 회차의 링크를 복사했어요.';
+    $('notice').textContent=writing?'빈 입력판 링크 복사 완료 · 손글씨 제외':'현재 글자와 회차의 링크를 복사했습니다.';
     $('notice').hidden=false;
     clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>$('notice').hidden=true,3000);
   }catch{
