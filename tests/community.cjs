@@ -75,6 +75,7 @@ async function checkEvaluationOrder() {
       },
       createFeedback,
       AbortSignal,
+      AbortController,
       Event,
       setInterval() {},
       lessonCount: String,
@@ -110,6 +111,28 @@ async function checkEvaluationOrder() {
     assert.equal(shared.count, 1);
     const personal = createFeedback('binary', labels.binary);
     assert.equal(createEvaluation({ personal, shared }, [entry]).n, 0);
+    let finish, signal;
+    context.restoreFeedback = async (kind, task, records, progress, controllerSignal) => {
+      assert.equal(kind, 'binary');
+      assert.deepEqual(records, [entry]);
+      signal = controllerSignal;
+      progress(1);
+      await new Promise(resolve => {
+        finish = resolve;
+      });
+      return shared;
+    };
+    const custom = create({ tasks: { binary: { labels: labels.binary } }, custom: () => true, changed() {} });
+    custom.select('binary');
+    await new Promise(setImmediate);
+    assert.equal(custom.snapshot('binary').communityProgress, '1 / 1');
+    assert.equal(custom.snapshot('binary').shared, null);
+    if (early) custom.invalidate();
+    assert.equal(signal.aborted, early);
+    finish();
+    await new Promise(setImmediate);
+    assert.equal(custom.snapshot('binary').shared, early ? null : shared);
+    assert.equal(custom.snapshot('binary').busy, false);
   }
   console.log('공동 학습 스위치 순서와 무관하게 평가 표본 제외');
 }

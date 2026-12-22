@@ -2193,6 +2193,9 @@ dialog .fine {
 #lessonList > div {
   gap: 9px;
 }
+#personalWarning {
+  color: #ffb39d;
+}
 #lessonList .shareLesson {
   color: var(--a);
 }
@@ -2202,6 +2205,10 @@ dialog .fine {
 @media (max-width: 400px) {
   #lessons {
     padding: 17px;
+  }
+  #lessonList > div {
+    gap: 5px;
+    flex-wrap: wrap;
   }
   #lessonList canvas {
     width: 42px;

@@ -299,12 +299,16 @@ function setupAnalysis() {
       if (!modal.open || panel !== 'effects' || kind !== taskKind() || $('testRestore').disabled) return;
       if (original !== storedTests) return message('평가 기록이 바뀌었습니다. 백업을 다시 선택하세요.');
       const { personal, labels } = coach.evaluation(kind);
-      const next = mergeRecords(json, 'evaluation', kind, personal, labels, tests);
-      const added = next.length - tests.length;
-      if (damaged && !next.length) return message('평가 백업에 글씨가 없습니다.');
-      if (damaged) return confirmRecovery(next);
-      if (!added) message('이미 평가 기록에 있는 글씨입니다.');
-      else saveTests(next, '평가 기록에 ' + lessonCount(added) + '를 추가했습니다.');
+      const plan = mergeRecords(json, 'evaluation', kind, personal, labels, tests);
+      chooseRecords(plan, personal, 'evaluation', ({ entries, added, changed }) => {
+        if (!modal.open || panel !== 'effects' || kind !== taskKind() || original !== storedTests)
+          return message('평가 기록이 바뀌었습니다. 백업을 다시 선택하세요.');
+        if (damaged && !entries.length) return message('평가 백업에 글씨가 없습니다.');
+        if (damaged) return confirmRecovery(entries);
+        if (!added && !changed) message('이미 평가 기록에 있는 글씨입니다.');
+        else
+          saveTests(entries, '평가 기록 추가 ' + lessonCount(added) + ' · 정답 변경 ' + lessonCount(changed));
+      });
     } catch (err) {
       if (err.message === 'mode') message('백업을 만든 모드에서 불러오세요.');
       else if (err.message === 'size') message('12MB 이하인 평가 백업을 선택하세요.');
@@ -314,19 +318,7 @@ function setupAnalysis() {
 
   function editTest(index, models) {
     const { data, x, label } = evaluation.records[index];
-    const field = $('editLabel');
-    $('editPreview').replaceChildren(lessonPreview(x));
-    field.value = label;
-    $('editError').textContent = '';
-    $('editTestForm').onsubmit = ev => {
-      ev.preventDefault();
-      const value = field.value.trim().normalize('NFC');
-      if (!models.labels.includes(value)) {
-        $('editError').textContent = models.errorText;
-        field.select();
-        return;
-      }
-      $('editTest').close();
+    editAnswer('평가 정답 수정', x, label, models.labels, models.errorText, value => {
       const record = evaluation.records[index];
       if (record?.data !== data || record.label !== label) {
         message('기록이 바뀌었습니다. 다시 선택하세요.');
@@ -335,9 +327,7 @@ function setupAnalysis() {
       const next = tests.slice();
       next[index] = { data, label: value };
       saveTests(next, '평가 정답을 ‘' + value + '’으로 수정했습니다.');
-    };
-    dialog('editTest');
-    field.select();
+    });
   }
   $('testDraw').onclick = drawInput;
   function saveTests(next, success, recover = false) {
@@ -392,7 +382,21 @@ function setupAnalysis() {
     $('addTest').hidden = !writing || !ink || !!sampleName;
     if (writing && ink && !sampleName) $('testImage').replaceChildren(lessonPreview(ink));
     $('testLabel').placeholder = '정답 · ' + example;
-    waiting = models.restoring || (busy && !shared ? '공동 학습 기록 확인 중' : '');
+    waiting =
+      models.restoring ||
+      (models.communityProgress
+        ? '공동 학습 적용 중 ' + models.communityProgress
+        : busy && !shared
+          ? '공동 학습 기록 확인 중'
+          : '');
+    const issue = models.personalProblem;
+    $('personalWarning').hidden = !issue;
+    $('personalWarning').textContent = !issue
+      ? ''
+      : (issue === 'corrupt' || issue === 'read'
+          ? '개인 학습 기록을 모두 읽지 못해 학습한 글씨가 평가에 포함될 수 있습니다.'
+          : '이 탭의 개인 학습 기록이 저장된 내용과 다릅니다.') +
+        ' 내 학습 기록에서 확인할 때까지 임시 결과로 표시합니다.';
     $('testConnection').hidden = !error;
     $('retryCommunity').disabled = !!busy;
     $('testWarning').textContent = !error
@@ -446,6 +450,7 @@ function setupAnalysis() {
     const n = evaluation.n;
     const common = shared ? lessonCount(shared.count) : busy ? '확인 중' : error ? '연결 실패' : '미연결';
     $('testSummary').textContent =
+      (issue || error ? '임시 결과 · ' : '') +
       '개인 ' +
       lessonCount(personal.count) +
       ' · 공동 ' +
@@ -565,6 +570,15 @@ function setupAnalysis() {
   });
   window.addEventListener('communitysync', refreshAnalysis);
   window.addEventListener('lessonsync', refreshAnalysis);
+  window.addEventListener('communityprogress', ({ detail }) => {
+    if (modal.open && panel === 'effects' && detail.kind === taskKind()) {
+      waiting = '공동 학습 적용 중 ' + detail.text;
+      if (detail.done === 0) {
+        $('addTest').hidden = true;
+        scoreTests();
+      } else $('testProgress').textContent = waiting;
+    }
+  });
   window.addEventListener('lessonprogress', ({ detail }) => {
     if (modal.open && panel === 'effects' && detail.kind === taskKind())
       $('testProgress').textContent = detail.text;

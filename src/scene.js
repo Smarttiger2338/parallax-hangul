@@ -1,6 +1,6 @@
 // 각도는 글자 폭, 반지름은 둥글기, 높이는 학습 회차다.
 // 두 경계선은 폭마다 ㅇ 점수가 0.5를 지나는 위치를 보간한 값이다.
-function createScene(canvas, choose, filter) {
+function createScene(canvas, choose, filter, saveMap) {
   let atlas = null,
     trace = null;
   const ctx = canvas.getContext('2d'),
@@ -210,7 +210,7 @@ function createScene(canvas, choose, filter) {
   }
 
   // 단면과 클릭 좌표에 같은 확대·이동 값을 쓴다.
-  let mapBox;
+  let mapBox, pendingMap;
   const map = { scale: 1, x: 0, y: 0 };
   function mapBounds() {
     const rect = canvas.getBoundingClientRect();
@@ -236,14 +236,40 @@ function createScene(canvas, choose, filter) {
     ])
       map[key] = Math.max((1 - map.scale) * mapBox[size], Math.min(0, map[key]));
   }
+  // 좌표는 단면 영역에 대한 비율로 저장해 창 크기가 달라도 같은 범위를 복원한다.
+  function mapState() {
+    if (pendingMap) return pendingMap;
+    return {
+      scale: map.scale,
+      x: map.x / (mapBox?.w || 1),
+      y: map.y / (mapBox?.h || 1),
+    };
+  }
+  function restoreMap(saved) {
+    if (!flat || !saved || ![saved.scale, saved.x, saved.y].every(Number.isFinite)) return;
+    map.scale = Math.min(6, Math.max(1, saved.scale));
+    pendingMap = saved;
+    updateMapTools();
+  }
+  function centerSelection() {
+    if (!flat || map.scale <= 1) return;
+    if (!mapBox || pendingMap) paint();
+    if (!mapBox) return;
+    const point = hits.find(p => p.i === glyph && p.filter == null);
+    if (!point) return;
+    map.x = mapBox.w / 2 - (point.x - mapBox.x) * map.scale;
+    map.y = mapBox.h / 2 - (point.y - mapBox.y) * map.scale;
+    clampMap();
+    dirty = true;
+  }
   function scaleMap(factor) {
-    const prev = map.scale;
-    map.scale = factor ? Math.min(6, Math.max(1, prev * factor)) : 1;
-    if (mapBox) {
-      map.x = ((map.x - mapBox.w / 2) * map.scale) / prev + mapBox.w / 2;
-      map.y = ((map.y - mapBox.h / 2) * map.scale) / prev + mapBox.h / 2;
-      clampMap();
-    }
+    pendingMap = null;
+    map.scale = factor ? Math.min(6, Math.max(1, map.scale * factor)) : 1;
+    if (map.scale === 1) map.x = map.y = 0;
+    else centerSelection();
+    updateMapTools();
+  }
+  function updateMapTools() {
     const enlarged = flat && map.scale > 1;
     canvas.classList.toggle('panning', enlarged);
     if (enlarged) canvas.tabIndex = 0;
@@ -266,6 +292,7 @@ function createScene(canvas, choose, filter) {
     map.x += delta[0] * 60;
     map.y += delta[1] * 60;
     clampMap();
+    saveMap();
     hover = null;
     dirty = true;
   };
@@ -299,6 +326,11 @@ function createScene(canvas, choose, filter) {
     hits = [];
     if (flat) {
       mapBox = mapBounds();
+      if (pendingMap) {
+        map.x = pendingMap.x * mapBox.w;
+        map.y = pendingMap.y * mapBox.h;
+        pendingMap = null;
+      }
       clampMap();
       ctx.save();
       ctx.beginPath();
@@ -427,6 +459,7 @@ function createScene(canvas, choose, filter) {
     }
   };
   canvas.onpointerup = ev => {
+    if (flat && drag?.moved) saveMap();
     if (drag && !drag.moved) {
       const p = find(ev);
       if (p?.filter != null) filter(p.filter);
@@ -441,6 +474,7 @@ function createScene(canvas, choose, filter) {
     dirty = true;
   };
   canvas.onpointercancel = () => {
+    if (flat && drag?.moved) saveMap();
     drag = null;
   };
   canvas.addEventListener(
@@ -481,18 +515,29 @@ function createScene(canvas, choose, filter) {
       dirty = true;
     },
     select(j, i) {
+      const changed = glyph !== i;
       epoch = j;
       glyph = i;
       hover = null;
+      if (changed || !mapBox) centerSelection();
       dirty = true;
     },
-    scaleMap,
-    view(isFlat, data = null, drawing = null) {
+    scaleMap(factor) {
+      scaleMap(factor);
+      saveMap();
+    },
+    mapState,
+    restoreMap,
+    view(isFlat, data = null, drawing = null, keepScale = false) {
       const changed = flat !== isFlat || atlas !== data;
       trace = drawing;
       atlas = data;
       flat = isFlat;
-      if (changed) scaleMap(0);
+      if (changed) {
+        mapBox = null;
+        pendingMap = null;
+        if (!keepScale) scaleMap(0);
+      }
       hover = null;
       dirty = true;
     },

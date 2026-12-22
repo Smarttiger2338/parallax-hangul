@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const { createFeedback, normalizeRecords, planLessonMerge } = require('../scripts/models.cjs');
 
 const html = fs.readFileSync('index.html', 'utf8');
-const code = fs.readFileSync('src/coach.js', 'utf8');
+const code = ['feedback', 'coach'].map(name => fs.readFileSync('src/' + name + '.js', 'utf8')).join('\n');
 const labels = ['ㅁ', 'ㅇ'];
 const x = new Float64Array(400);
 x[12] = 1;
@@ -37,7 +37,14 @@ function open(raw) {
   get('mergeDialog').close = () => {
     get('mergeDialog').open = false;
   };
-  Object.assign(get('lessonList'), element());
+  Object.assign(get('lessonList'), element(), {
+    contains: node => get('lessonList').children.some(row => row.children.includes(node)),
+  });
+  Object.assign(get('editPreview'), element());
+  get('editLabel').select = () => {};
+  get('editTest').close = () => {
+    get('editTest').open = false;
+  };
   const context = {
     dialog(id) {
       get(id).open = true;
@@ -45,7 +52,9 @@ function open(raw) {
     normalizeRecords,
     planLessonMerge,
     Option: class {},
-    lessonPreview() {},
+    lessonPreview: () => ({}),
+    atob,
+    btoa,
     localStorage,
     createFeedback,
     document: { getElementById: get, createElement: element },
@@ -100,6 +109,7 @@ function open(raw) {
 }
 for (const raw of ['{', 'null', '""', '[{"label":"ㄹ"}]', '']) {
   const { coach, get, data, teach, redraw } = open(raw);
+  assert.equal(coach.evaluation('binary').personalProblem, 'corrupt');
   teach();
   coach.invalidate();
   redraw();
@@ -159,7 +169,7 @@ console.log('임시 학습 유지, 손상된 원본 보호, 다른 탭과 실험
   get('resolveLessons').onclick();
   assert.equal(get('mergeDialog').open, true);
   const select = get('mergeChoices').children[0].children[1];
-  select.value = 'right';
+  select.value = 'ㅇ';
   select.onchange();
   get('mergeForm').onsubmit(submit);
   assert.deepEqual(
@@ -168,4 +178,32 @@ console.log('임시 학습 유지, 손상된 원본 보호, 다른 탭과 실험
   );
   assert.equal(get('resolveLessons').hidden, true);
   assert.match(get('backupMessage').textContent, /정답 변경 1개/);
+}
+
+{
+  const adapter = createFeedback('binary', labels);
+  const entries = [12, 13, 14].map(i => {
+    const pixels = new Float64Array(400);
+    pixels[i] = 1;
+    return { data: adapter.encode(pixels), label: 'ㅁ' };
+  });
+  const { get, data, events } = open(JSON.stringify(entries));
+  get('manageLessons').onclick();
+  const edit = () => get('lessonList').children[1].children[2].onclick();
+  edit();
+  const submit = value => {
+    get('editLabel').value = value;
+    get('editTestForm').onsubmit({ preventDefault() {} });
+  };
+  submit('가');
+  assert.deepEqual(JSON.parse(data.get(key)), entries);
+  submit('ㅇ');
+  entries[1].label = 'ㅇ';
+  assert.deepEqual(JSON.parse(data.get(key)), entries);
+  edit();
+  data.set(key, JSON.stringify(entries.slice(1)));
+  events.storage({ key });
+  submit('ㅁ');
+  assert.deepEqual(JSON.parse(data.get(key)), entries.slice(1));
+  assert.match(get('backupMessage').textContent, /바뀌었습니다/);
 }

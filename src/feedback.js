@@ -182,20 +182,20 @@ function downloadRecords(type, kind, entries) {
 }
 
 function mergeLessons(json, kind, adapter, labels) {
-  const incoming = mergeRecords(json, 'lessons', kind, adapter, labels, []);
-  return planLessonMerge(adapter.serialize(), incoming);
+  return mergeRecords(json, 'lessons', kind, adapter, labels, adapter.serialize());
 }
 
 function mergeRecords(json, type, kind, adapter, labels, existing) {
   const file = JSON.parse(json);
   if (file?.format !== 'parallax-' + type + '-v1' || !Array.isArray(file.entries)) throw Error('format');
   if (file.kind !== kind) throw Error('mode');
-  return normalizeRecords(file.entries, adapter, labels, existing);
+  const answers = new Map();
+  const incoming = normalizeRecords(file.entries, adapter, labels, answers);
+  return planLessonMerge(existing, incoming, null, answers);
 }
-function normalizeRecords(records, adapter, labels, existing = []) {
+function normalizeRecords(records, adapter, labels, answers = new Map()) {
   if (!Array.isArray(records)) throw Error('format');
-  const entries = existing.slice(),
-    known = new Set(entries.map(e => e.data));
+  const entries = [];
   for (const entry of records) {
     if (
       !entry ||
@@ -206,27 +206,35 @@ function normalizeRecords(records, adapter, labels, existing = []) {
       throw Error('data');
     const { label } = entry;
     const data = adapter.encode(adapter.decode(entry.data));
-    if (known.has(data)) continue;
-    known.add(data);
+    if (answers.has(data)) {
+      answers.get(data).add(label);
+      continue;
+    }
+    answers.set(data, new Set([label]));
     entries.push({ data, label });
   }
   return entries;
 }
 
-// 다른 탭의 저장 순서를 우선한다. 삭제와 정답 변경이 겹치면 양쪽 값을 보여 준다.
-function planLessonMerge(stored, incoming, base = null) {
+// 삭제된 글씨를 되살릴 때도 원래 순서를 유지하고 새 글씨만 뒤에 붙인다.
+function planLessonMerge(stored, incoming, base = null, answers = null) {
   const labels = list => new Map(list.map(({ data, label }) => [data, label]));
   const current = labels(stored),
     other = labels(incoming),
     original = labels(base || []);
   const conflicts = [],
-    order = new Set([...current.keys(), ...other.keys()]);
+    order = new Set([...original.keys(), ...current.keys(), ...other.keys()]);
   let duplicates = 0;
   for (const data of order) {
     const left = current.get(data),
       right = other.get(data);
+    const options = answers?.get(data);
+    if (options?.size > 1) {
+      conflicts.push({ data, left, right, options: [...options].filter(value => value !== left) });
+      continue;
+    }
     if (left === right) {
-      duplicates++;
+      if (left) duplicates++;
       continue;
     }
     if (!base && !right) continue;
@@ -236,9 +244,10 @@ function planLessonMerge(stored, incoming, base = null) {
   }
   function resolve(choices) {
     const result = new Map(current);
-    for (const { data, right } of conflicts) {
+    for (const { data } of conflicts) {
       if (!choices.has(data)) continue;
-      if (right) result.set(data, right);
+      const choice = choices.get(data);
+      if (choice) result.set(data, choice);
       else result.delete(data);
     }
     const entries = [];
@@ -257,4 +266,71 @@ function planLessonMerge(stored, incoming, base = null) {
     return { entries, added, changed, removed, duplicates, kept: conflicts.length - choices.size };
   }
   return { conflicts, resolve };
+}
+
+// 탭 간 삭제 충돌과 백업 안의 여러 정답을 같은 선택 화면에서 처리한다.
+function chooseRecords(plan, adapter, type, apply) {
+  const fromTab = type === 'tab';
+  const get = id => document.getElementById(id);
+  const merge = get('mergeDialog');
+  const choices = new Map();
+  if (!fromTab && !plan.conflicts.length) return apply(plan.resolve(choices));
+  const list = get('mergeChoices');
+  list.replaceChildren();
+  get('mergeTitle').textContent = type === 'evaluation' ? '평가 기록 합치기' : '학습 기록 합치기';
+  get('mergeSummary').textContent =
+    '선택 필요 ' + lessonCount(plan.conflicts.length) + ' · 같은 그림은 한 번만 저장합니다.';
+  get('mergeNote').textContent = fromTab
+    ? '다른 탭에서만 변경한 내용은 유지됩니다.'
+    : '그림마다 사용할 정답을 골라 주세요.';
+  for (const { data, left, right, options = [right] } of plan.conflicts) {
+    const row = document.createElement('label');
+    const select = document.createElement('select');
+    select.required = true;
+    select.setAttribute('aria-label', '정답 선택 · ' + [left, ...options].filter(Boolean).join(', '));
+    select.append(new Option('선택하세요', ''));
+    if (left || fromTab) select.append(new Option('기존 · ' + (left || '삭제 유지'), 'left'));
+    options.forEach(value => {
+      const name = (fromTab ? '이 탭' : '백업') + ' · ' + (value || '삭제');
+      select.append(new Option(name, value || 'delete'));
+    });
+    select.onchange = () => {
+      if (!select.value || select.value === 'left') choices.delete(data);
+      else choices.set(data, select.value === 'delete' ? undefined : select.value);
+    };
+    row.append(lessonPreview(adapter.decode(data)), select);
+    list.append(row);
+  }
+  get('mergeForm').onsubmit = ev => {
+    ev.preventDefault();
+    merge.close();
+    apply(plan.resolve(choices));
+  };
+  merge.onclose = () => {
+    get('mergeForm').onsubmit = null;
+    list.replaceChildren();
+  };
+  dialog('mergeDialog');
+}
+
+function editAnswer(title, pixels, label, labels, error, save) {
+  const get = id => document.getElementById(id);
+  const field = get('editLabel');
+  get('editTitle').textContent = title;
+  get('editPreview').replaceChildren(lessonPreview(pixels));
+  field.value = label;
+  get('editError').textContent = '';
+  get('editTestForm').onsubmit = ev => {
+    ev.preventDefault();
+    const value = field.value.trim().normalize('NFC');
+    if (!labels.includes(value)) {
+      get('editError').textContent = error;
+      field.select();
+      return;
+    }
+    get('editTest').close();
+    save(value);
+  };
+  dialog('editTest');
+  field.select();
 }

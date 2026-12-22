@@ -6,16 +6,18 @@ function createCommunity({ tasks, custom, changed, history }) {
     visible = false,
     enabled = true;
 
-  function buttonLabel({ busy, error, revision, adapter }) {
+  function buttonLabel({ busy, error, revision, adapter, progress }) {
     if (!enabled) return '꺼짐';
     if (!remote) return '로컬';
+    if (progress) return progress;
     if (busy && !revision) return '연결 중';
     if (error && !revision) return '재시도';
     return lessonCount(adapter.count);
   }
 
-  function statusMessage({ busy, error, revision, adapter }) {
+  function statusMessage({ busy, error, revision, adapter, progress }) {
     if (!remote) return '공동 학습은 웹사이트에서 이용할 수 있습니다.';
+    if (progress) return '공동 학습 적용 중 ' + progress;
     if (busy) return '최신 학습 결과 확인 중';
     if (error)
       return revision
@@ -26,14 +28,14 @@ function createCommunity({ tasks, custom, changed, history }) {
     return '손글씨 판정과 3D에 적용 중입니다. 예시와 검증 점수는 그대로입니다.';
   }
 
-  function status() {
+  function status(progressOnly = false) {
     if (!current) return;
     const { kind, adapter, busy, numbers } = current;
     get('communityButton').textContent = '공동 학습  ' + buttonLabel(current) + '  ›';
     get('communityMode').textContent = tasks[kind].name + ' · ' + lessonCount(adapter.count);
     get('syncCommunity').disabled = busy || !remote;
     get('communityStatus').textContent = statusMessage(current);
-    if (get('community').open) {
+    if (!progressOnly && get('community').open) {
       const list = get('sharedSamples');
       list.replaceChildren();
       adapter.serialize().forEach(({ label, data }, i) => {
@@ -88,9 +90,26 @@ function createCommunity({ tasks, custom, changed, history }) {
           throw Error('Invalid');
         if (states.get(kind) !== state) return;
         const { labels, classify } = tasks[kind];
-        const next = createFeedback(kind, labels, classify);
-        if (kind !== 'block' && custom()) next.restore(records);
-        else next.importModel(records);
+        let next;
+        if (count && kind !== 'block' && custom()) {
+          const controller = new AbortController();
+          state.controller = controller;
+          const progress = done => {
+            if (controller.signal.aborted) return;
+            state.progress = done + ' / ' + count;
+            if (state === current) status(true);
+            if (state === evaluationState)
+              window.dispatchEvent(
+                new CustomEvent('communityprogress', { detail: { kind, done, text: state.progress } }),
+              );
+          };
+          progress(0);
+          next = await restoreFeedback(kind, tasks[kind], records, progress, controller.signal);
+          if (states.get(kind) !== state || controller.signal.aborted) return;
+        } else {
+          next = createFeedback(kind, labels, classify);
+          next.importModel(records);
+        }
         const update = count || state.adapter.count;
         state.adapter = next;
         state.revision = revision;
@@ -104,6 +123,8 @@ function createCommunity({ tasks, custom, changed, history }) {
       state.failures = (state.failures || 0) + 1;
       state.last = Date.now();
     } finally {
+      state.progress = '';
+      state.controller = null;
       state.busy = false;
       if (state === current) status();
       if (states.get(kind) === state) {
@@ -209,6 +230,7 @@ function createCommunity({ tasks, custom, changed, history }) {
         shared: state?.revision ? state.adapter : null,
         enabled,
         busy: !!state?.busy,
+        communityProgress: state.progress,
         error: !!state?.error,
       };
     },
@@ -220,7 +242,10 @@ function createCommunity({ tasks, custom, changed, history }) {
       visible = false;
     },
     invalidate() {
-      for (const state of states.values()) if (state.timer) clearTimeout(state.timer);
+      for (const state of states.values()) {
+        if (state.timer) clearTimeout(state.timer);
+        state.controller?.abort();
+      }
       evaluationState = null;
       states.clear();
       current = null;

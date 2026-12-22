@@ -286,6 +286,8 @@ function createCoach({ tasks, redraw, format, custom }) {
   function showHistory() {
     const records = current.adapter.serialize(),
       list = get('lessonList');
+    const shown = Math.max(48, list.children.length);
+    const offset = list.scrollTop;
     list.replaceChildren();
     get('lessonScope').textContent = tasks[current.kind].name + ' · ' + lessonCount(records.length);
     get('noLessons').hidden = !!records.length || !!current.problem;
@@ -322,19 +324,41 @@ function createCoach({ tasks, redraw, format, custom }) {
     };
 
     function remove(remaining) {
-      if (!rebuild(current, remaining, 'edit', '학습 기록을 삭제했습니다.')) {
+      updateRecords(remaining, '학습 기록을 삭제했습니다.');
+    }
+
+    function updateRecords(remaining, message) {
+      get('backupMessage').textContent = '';
+      if (!rebuild(current, remaining, 'edit', message)) {
         clearReport();
         redraw();
         return;
       }
       save();
+      get('backupMessage').textContent = current.pending ? warning() : message;
       clearReport();
       redraw();
       showHistory();
     }
+
+    function edit(i, canvas) {
+      const state = current;
+      const { label, data } = records[i];
+      const { labels, error } = tasks[state.kind];
+      editAnswer('학습 정답 수정', state.adapter.decode(data), label, labels, error, value => {
+        if (current !== state || state.job || !get('lessons').open || !list.contains(canvas)) {
+          get('backupMessage').textContent = '기록이 바뀌었습니다. 다시 선택하세요.';
+          return;
+        }
+        if (value === label) return;
+        const next = records.slice();
+        next[i] = { data, label: value };
+        updateRecords(next, '학습 정답을 ‘' + value + '’으로 수정했습니다.');
+      });
+    }
     let end = records.length;
-    function renderNext() {
-      const start = Math.max(0, end - 48);
+    function renderNext(count) {
+      const start = Math.max(0, end - count);
       while (end > start) {
         const i = --end;
         const { data, label } = records[i];
@@ -352,13 +376,19 @@ function createCoach({ tasks, redraw, format, custom }) {
         button.className = 'border';
         button.setAttribute('aria-label', '내 학습 기록에서 ‘' + label + '’ 삭제');
         button.onclick = () => remove(records.filter((_, j) => j !== i));
-        row.append(canvas, name, share, button);
+        const change = document.createElement('button');
+        change.className = 'border';
+        change.textContent = '정답 수정';
+        change.setAttribute('aria-label', label + ' 학습 정답 수정');
+        change.onclick = () => edit(i, canvas);
+        row.append(canvas, name, change, share, button);
         list.append(row);
       }
       get('moreLessons').hidden = !end;
     }
-    get('moreLessons').onclick = renderNext;
-    renderNext();
+    get('moreLessons').onclick = () => renderNext(48);
+    renderNext(shown);
+    list.scrollTop = offset;
   }
   get('manageLessons').onclick = () => {
     get('backupMessage').textContent = '';
@@ -396,15 +426,11 @@ function createCoach({ tasks, redraw, format, custom }) {
     downloadRecords('lessons', kind, adapter.serialize());
   };
   function mergeHistory(state, plan, remote) {
-    const { adapter, kind, key } = state;
+    const { adapter, key } = state;
     const output = get('backupMessage');
     const fromTab = !!remote;
-    const choices = new Set();
     const raw = fromTab ? remote.raw : state.raw;
-    const source = fromTab ? '이 탭' : '백업';
-    const merge = get('mergeDialog');
-    function applyMerge() {
-      if (merge.open) merge.close();
+    chooseRecords(plan, adapter, fromTab ? 'tab' : 'lessons', result => {
       if (state !== current || state.job || !get('lessons').open) return;
       if (fromTab) {
         try {
@@ -417,7 +443,7 @@ function createCoach({ tasks, redraw, format, custom }) {
           return;
         }
       }
-      const { entries, added, changed, removed, duplicates, kept } = plan.resolve(choices);
+      const { entries, added, changed, removed, duplicates, kept } = result;
       const message =
         '추가 ' +
         lessonCount(added) +
@@ -441,49 +467,8 @@ function createCoach({ tasks, redraw, format, custom }) {
       redraw();
       showHistory();
       if (state.pending) output.textContent += ' 현재 탭에서만 적용됩니다.';
-    }
-    if (!fromTab && !plan.conflicts.length) return applyMerge();
-    const list = get('mergeChoices');
-    list.replaceChildren();
-    get('mergeSummary').textContent =
-      '새 글씨 ' +
-      lessonCount(plan.resolve(choices).added) +
-      ' · 선택 필요 ' +
-      lessonCount(plan.conflicts.length) +
-      '. 같은 그림은 한 번만 학습합니다.';
-    get('mergeNote').textContent = fromTab
-      ? '다른 탭에서만 변경한 내용은 유지됩니다.'
-      : '그림마다 사용할 정답을 골라 주세요.';
-    for (const { data, left, right } of plan.conflicts) {
-      const row = document.createElement('label');
-      const select = document.createElement('select');
-      select.required = true;
-      select.setAttribute(
-        'aria-label',
-        '기존 ' + (left || '삭제') + ', ' + source + ' ' + (right || '삭제') + ' 중 선택',
-      );
-      select.append(
-        new Option('선택하세요', ''),
-        new Option('기존 · ' + (left || '삭제 유지'), 'left'),
-        new Option(source + ' · ' + (right || '삭제'), 'right'),
-      );
-      select.onchange = () => {
-        if (select.value === 'right') choices.add(data);
-        else choices.delete(data);
-      };
-      row.append(lessonPreview(adapter.decode(data)), select);
-      list.append(row);
-    }
-    get('mergeForm').onsubmit = ev => {
-      ev.preventDefault();
-      applyMerge();
-    };
-    dialog('mergeDialog');
+    });
   }
-  get('mergeDialog').onclose = () => {
-    get('mergeForm').onsubmit = null;
-    get('mergeChoices').replaceChildren();
-  };
   get('resolveLessons').onclick = () => {
     if (current.problem !== 'conflict' || current.job) return;
     try {
@@ -524,7 +509,7 @@ function createCoach({ tasks, redraw, format, custom }) {
   };
   window.addEventListener('storage', ev => {
     if (ev.key !== null && !ev.key.startsWith(prefix)) return;
-    if (get('mergeDialog').open && (!ev.key || ev.key === current.key)) {
+    if (get('lessons').open && get('mergeDialog').open && (!ev.key || ev.key === current?.key)) {
       get('mergeDialog').close();
       get('backupMessage').textContent = '기록이 바뀌었습니다. 다시 비교하거나 백업을 다시 선택하세요.';
     }
@@ -567,6 +552,7 @@ function createCoach({ tasks, redraw, format, custom }) {
       const { classify, labels, example, error } = tasks[kind];
       return {
         personal: state.adapter,
+        personalProblem: state.problem || null,
         restoring: progressText(state),
         classify,
         labels,

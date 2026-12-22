@@ -60,7 +60,7 @@ const context = {
   lessonCount: String,
   formatCount: String,
   window: { addEventListener() {} },
-  document: { createElement: element },
+  document: { createElement: element, getElementById: $ },
   Option: class {},
   dialog() {},
   clearTimeout() {},
@@ -144,14 +144,41 @@ async function checkEvaluation() {
     { format: 'parallax-lessons-v1' },
     { entries: [{ label: '한', data: 'bad' }] },
     { entries: [{ label: 'ㅁ', data }] },
-    { entries: [{ label: '글', data: data + '\n' }] },
   ]) {
     await restore(new Blob([JSON.stringify({ ...payload, ...change })]));
     assert.deepEqual(JSON.parse(storage.get(key)), payload.entries);
   }
+  $('mergeDialog').close = () => {};
+  await restore(
+    new Blob([
+      JSON.stringify({
+        ...payload,
+        entries: [
+          { label: '글', data: data + '\n' },
+          { label: '별', data },
+        ],
+      }),
+    ]),
+  );
+  assert.equal($('mergeChoices').children.length, 1);
+  const select = $('mergeChoices').children[0].children[1];
+  assert.equal(select.children.length, 4);
+  assert.deepEqual(JSON.parse(storage.get(key)), payload.entries);
+  select.value = '별';
+  select.onchange();
+  $('mergeForm').onsubmit(event);
+  assert.equal(JSON.parse(storage.get(key))[0].label, '별');
+  const models = context.coach.evaluation();
+  context.coach.evaluation = () => ({ ...models, personalProblem: 'corrupt' });
+  tabs.get('effects').onclick();
+  assert.match($('testSummary').textContent, /임시 결과/);
+  assert.match($('personalWarning').textContent, /개인 학습/);
+  assert.equal($('testConnection').hidden, true);
+  context.coach.evaluation = () => models;
   $('testConfirm').focus = () => {};
   storage.set(key, '{');
   tabs.get('effects').onclick();
+  assert.equal($('personalWarning').hidden, true);
   assert.equal($('testRecovery').hidden, false);
   assert.equal($('testRestore').disabled, false);
   await restore(backup);

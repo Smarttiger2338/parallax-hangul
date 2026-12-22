@@ -16,7 +16,7 @@
     />
     <meta property="og:type" content="website" />
     <link rel="icon" href="src/icon.svg?v=2" type="image/svg+xml" />
-    <link rel="stylesheet" href="src/style.css?v=5" />
+    <link rel="stylesheet" href="src/style.css?v=6" />
     <link rel="stylesheet" href="src/lab.css?v=4" />
   </head>
   <body>
@@ -477,6 +477,7 @@
           </div>
           <button id="testRetry" class="action border" hidden>평가 기록 다시 읽기</button>
           <p id="testSummary"></p>
+          <p id="personalWarning" role="status" hidden></p>
           <div id="testConnection" hidden>
             <p id="testWarning" role="status"></p>
             <button class="border" id="retryCommunity">공동 자료 다시 확인</button>
@@ -510,8 +511,8 @@
         </div>
       </section>
     </dialog>
-    <dialog id="editTest">
-      <h2>평가 정답 수정</h2>
+    <dialog id="editTest" aria-labelledby="editTitle">
+      <h2 id="editTitle">평가 정답 수정</h2>
       <form id="editTestForm">
         <div class="labLine">
           <div id="editPreview"></div>
@@ -788,7 +789,7 @@
     </dialog>
     <script src="src/fixture.js?v=3"></script>
     <script src="src/network.js?v=5"></script>
-    <script src="src/scene.js?v=5"></script>
+    <script src="src/scene.js?v=6"></script>
     <script src="src/ink.js?v=4"></script>
     <script src="src/jamo.js?v=4"></script>
     <script src="src/atlas.js?v=3"></script>
@@ -798,14 +799,14 @@
     <script src="src/block-atlas.js?v=5"></script>
     <script src="src/block-map.js?v=3"></script>
     <script src="src/ink-view.js?v=3"></script>
-    <script src="src/feedback.js?v=8"></script>
+    <script src="src/feedback.js?v=9"></script>
     <script src="src/restore.js?v=1"></script>
     <script src="src/contribution.js?v=3"></script>
-    <script src="src/community.js?v=9"></script>
-    <script src="src/coach.js?v=9"></script>
+    <script src="src/community.js?v=10"></script>
+    <script src="src/coach.js?v=10"></script>
     <script src="src/training.js?v=5"></script>
     <script src="src/analysis.js?v=2"></script>
-    <script src="src/lab.js?v=5"></script>
-    <script src="src/app.js?v=10"></script>
+    <script src="src/lab.js?v=6"></script>
+    <script src="src/app.js?v=11"></script>
   </body>
 </html>

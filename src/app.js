@@ -6,7 +6,7 @@ const lessonCount = count => formatCount(count) + '개';
 const lab = createLab();
 const jamo = createJamo(rasterInk);
 const blocks = createBlocks(jamo, rasterInk);
-const scene = createScene($('space'), select, filterLetter);
+const scene = createScene($('space'), select, filterLetter, () => syncAddress(false, true));
 const K = jamo.labels.length;
 
 function route(hash, view) {
@@ -102,7 +102,7 @@ function changeBlocks(l, v = -1, i = null) {
   view = blockView = blockAtlas.subset(l, v);
   const f = view.frames[epoch];
   glyph = blockGlyph = i ?? f.diff[0] ?? f.misses[0] ?? view.indices[0];
-  scene.view(flat, view);
+  scene.view(flat, view, null, flat);
   updateBars();
   draw();
   syncAddress(true);
@@ -158,7 +158,7 @@ function filterLetter(c) {
   const f = view.frames[epoch];
   glyph = view.indices.includes(glyph) ? glyph : (f.diff[0] ?? f.misses[0] ?? view.indices[0]);
   letterGlyph = glyph;
-  scene.view(flat, view);
+  scene.view(flat, view, null, flat);
   updateBars();
   draw();
   syncAddress(true);
@@ -730,6 +730,7 @@ async function switchTask(all, syllables = false, mode = currentView(), target =
     view = blockView;
     setView(mode);
   } else await train(mode, target ? -1 : initialLetterId);
+  if (flat && target?.map) scene.restoreMap(target.map);
 }
 
 // 모드와 필터 변경은 방문 기록에 남기고, 연속으로 움직이는 회차와 표본은 현재 항목만 갱신한다.
@@ -742,6 +743,7 @@ function syncAddress(push = false, keepURL = false) {
     syllables: blockMode,
     mode: currentView(),
     example: sampleName,
+    map: flat ? scene.mapState() : null,
     epoch,
     id: glyph,
     group: filterIndex,
@@ -1161,9 +1163,15 @@ function restoreBlockSelection({ id, level }) {
   setLookup(level === 2 ? blocks.labels[blockGlyph] : '');
 }
 
+function savedView(url) {
+  return history.state?.url === url ? history.state.parallax : null;
+}
 async function start() {
   const url = location.href;
-  if (blockMode) {
+  const saved = savedView(url);
+  if (saved) {
+    await switchTask(saved.all, saved.syllables, saved.mode, saved);
+  } else if (blockMode) {
     blockEpoch = epoch;
     if (!(await prepareBlocks())) return;
     if (initial.id !== null || initial.level) restoreBlockSelection(initial);
@@ -1177,7 +1185,7 @@ let navigation = start();
 
 function followAddress() {
   const url = location.href;
-  const saved = history.state?.url === url ? history.state.parallax : null;
+  const saved = savedView(url);
   if (
     lastAddress === url &&
     (!saved || (currentView() === saved.mode && (saved.example || '') === sampleName))

@@ -37,7 +37,13 @@ function page(url) {
     },
     scoreText: String,
     binaryLabel: p => (p >= 0.5 ? 'ㅇ' : 'ㅁ'),
-    createScene() {},
+    history: { state: null },
+    createScene() {
+      return {
+        mapState: () => ({ scale: 2.25, x: -0.8, y: -0.25 }),
+        restoreMap: map => (context.restored = map),
+      };
+    },
     createLab() {},
     createPad(canvas, update) {
       return (paths, label, silent) => update(paths || [], label, silent);
@@ -166,6 +172,7 @@ async function checkHistory() {
     navigation;
   `);
   assert.equal(run('glyph'), 336);
+  assert.deepEqual(context.restored, { scale: 2.25, x: -0.8, y: -0.25 });
   assert.equal(get('letterFilter').value, '30');
   assert.equal(run('flat'), true);
   assert.equal(run('epoch'), 35);
@@ -180,6 +187,10 @@ async function checkHistory() {
   await run('followAddress();navigation;');
   assert.equal(run('sampleName'), 'ㅏ');
   assert.equal(run('tracking'), true);
+  await run("sampleName='';tracking=false;start();");
+  assert.equal(run('sampleName'), 'ㅏ');
+  assert.equal(run('tracking'), true);
+  assert.equal('paths' in context.history.state.parallax, false);
   console.log('회차와 선택 표본, 필터와 단면 방문 기록 복원 확인');
 }
 checkHistory().catch(error => {
