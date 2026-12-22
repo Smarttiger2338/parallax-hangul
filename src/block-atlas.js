@@ -1,0 +1,86 @@
+// The two models factor the 11,172 scores into 19 × 21 × 28 probabilities.
+// Quantized weights and predictions for the fixed probe set share a checkpoint.
+function createBlockAtlas(blocks,weights){
+  const {size,labels,L,V,T,parts}=blocks;
+  function unpack(raw){
+    let offset=raw.byteOffset;
+    function read(type,n){
+      const a=new type(raw.buffer,offset,n);
+      offset+=a.byteLength;
+      return a;
+    }
+    const layers=[];
+    for(const [m,n] of [[576,192],[192,160],[160,68]]){
+      const scale=read(Float32Array,n),bias=read(Float32Array,n),q=read(Int8Array,m*n);
+      const w=new Float32Array(q.length);
+      for(let k=0;k<q.length;k++)w[k]=q[k]*scale[k%n];
+      layers.push({w,bias,n});
+    }
+    const winner=read(Uint16Array,size);
+    const probs=()=>Float32Array.from(read(Uint16Array,size),x=>x/65535);
+    const score=probs(),target=probs();
+    if(offset!==raw.byteOffset+raw.length)throw Error('Invalid checkpoint');
+    return {layers,winner,score,target};
+  }
+  function predict(model,x,adapt){
+    for(const {w,bias,n} of model.layers){
+      const y=new Float64Array(bias);
+      for(let k=0;k<x.length;k++){
+        const v=x[k];
+        if(v>0)for(let j=0,u=k*n;j<n;j++)y[j]+=v*w[u+j];
+      }
+      x=y;
+    }
+    if(adapt)adapt(x);
+    function top(start,end){
+      const p=x.subarray(start,end),max=Math.max(...p);
+      let sum=0;
+      for(let k=0;k<p.length;k++)sum+=(p[k]=Math.exp(p[k]-max));
+      for(let k=0;k<p.length;k++)p[k]/=sum;
+      return Array.from(p.keys()).sort((a,b)=>p[b]-p[a]).slice(0,3);
+    }
+    // Each of the three best joint solutions uses a top-three component.
+    const l=top(0,19),v=top(19,40),t=top(40,68),ranked=[];
+    for(const a of l)for(const b of v)for(const c of t)
+      ranked.push({label:labels[588*a+28*b+c],score:x[a]*x[19+b]*x[40+c]});
+    ranked.sort((a,b)=>b.score-a.score);
+    return {...ranked[0],ranked:ranked.slice(0,3)};
+  }
+  const ids=Array.from(labels.keys());
+  const checkpoints=weights.map(([a,b])=>{
+    const f={a:unpack(a),b:unpack(b)};
+    f.kinds=Uint8Array.from(ids,i=>atlasOutcome(f,i,size));
+    f.radius=Float32Array.from(ids,i=>.24+.87*(1-Math.pow(1-(f.a.target[i]+f.b.target[i])/2,.28)));
+    return f;
+  });
+  function classify(image,feedback){
+    return checkpoints.map((f,j)=>{
+      const a=predict(f.a,image,feedback?.(2*j)),b=predict(f.b,image,feedback?.(2*j+1));
+      return {a,b,diff:a.label!==b.label};
+    });
+  }
+  function record(i){
+    const image=blocks.image(i);
+    return {image,scores:classify(image)};
+  }
+  // One view for all syllables, one per initial, one per initial + medial.
+  function subset(initial=-1,medial=-1){
+    if(initial<0)medial=-1;
+    const level=initial<0?0:medial<0?1:2;
+    const stride=[588,28,1][level];
+    const start=Math.max(0,initial)*588+Math.max(0,medial)*28;
+    const count=[size,588,28][level];
+    const indices=ids.slice(start,start+count);
+    const caption=k=>[L[k],V[k],labels[start+k]][level];
+    const frames=checkpoints.map(f=>{
+      const diff=indices.filter(i=>f.a.winner[i]!==f.b.winner[i]);
+      const misses=indices.filter(i=>f.kinds[i]!==0);
+      const countRight=m=>indices.reduce((n,i)=>n+(f[m].winner[i]===i),0);
+      return {...f,diff,misses,rightA:countRight('a'),rightB:countRight('b')};
+    });
+    return {blocks,initial,medial,level,stride,start,indices,frames,labels,caption,
+      title:['완성형 전체',L[initial]+' 초성',L[initial]+' + '+V[medial]][level],
+      name:i=>labels[i]+' · '+parts(i).join(' '),K:size};
+  }
+  return {subset,record,classify,checkpoints};
+}

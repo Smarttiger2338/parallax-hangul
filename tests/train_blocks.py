@@ -1,0 +1,89 @@
+"""Train two identical three-head MLPs with different sample orders.
+Run generate_blocks.cjs first. Exports quantized checkpoints and held-out results.
+"""
+from pack_blocks import write_weights
+import sys
+import time
+import numpy as np
+
+N=11172
+dims=(576,192,160,68)
+splits=(0,19,40,68)
+data=np.fromfile(sys.argv[1],np.uint8).reshape(-1,576).astype('f')/9
+assert len(data)==17*N
+x,valid=data[:-N],data[-N:]
+ids=np.arange(N)
+y=np.tile(np.column_stack([ids//588,ids//28%21+19,ids%28+40]),(16,1))
+start=time.time()
+
+def init():
+    rng=np.random.default_rng(17)
+    return [(rng.standard_normal((a,b),dtype=np.float32)*np.float32((2/a)**.5),np.zeros(b,'f')) for a,b in zip(dims,dims[1:])]
+
+def forward(net,inputs):
+    layers=[inputs]
+    for j,(w,b) in enumerate(net):
+        z=layers[-1]@w
+        z+=b
+        if j<2: np.maximum(z,0,out=z)
+        layers.append(z)
+    return layers
+
+def probabilities(z):
+    for a,b in zip(splits,splits[1:]):
+        q=z[:,a:b]
+        q-=q.max(axis=1,keepdims=True)
+        np.exp(q,out=q)
+        q/=q.sum(axis=1,keepdims=True)
+    return z
+
+def train(seed):
+    rng=np.random.default_rng(seed)
+    net=init()
+    vel=[(w*0,b*0) for w,b in net]
+    batch=512
+    for epoch in range(36):
+        lr=.077*(.06+.94*np.cos(epoch*np.pi/70)**2)
+        order=rng.permutation(len(x))
+        for pos in range(0,len(x),batch):
+            ix=order[pos:pos+batch]
+            layers=forward(net,x[ix])
+            delta=probabilities(layers[-1])
+            delta[np.arange(len(ix))[:,None],y[ix]]-=1
+            for j in range(2,-1,-1):
+                w,b=net[j]
+                u,v=vel[j]
+                prev=layers[j]
+                if j:
+                    grad=delta@w.T
+                    grad[prev<=0]=0
+                u*=.88
+                v*=.88
+                u+=prev.T@delta
+                v+=delta.sum(0)
+                w-=np.float32(lr/batch)*u
+                b-=np.float32(lr/batch)*v
+                if j: delta=grad
+        buf=bytearray()
+        quantized=[]
+        for w,b in net:
+            scale=np.max(np.abs(w),axis=0)/127
+            values=np.rint(w/scale).astype('i1')
+            buf.extend(scale.tobytes()+b.tobytes()+values.tobytes())
+            quantized.append((values*scale,b))
+        p=probabilities(forward(quantized,valid)[-1])
+        best=[p[:,a:b].argmax(1) for a,b in zip(splits,splits[1:])]
+        pred=best[0]*588+best[1]*28+best[2]
+        correct=(pred==ids).sum()
+        def confidence(i):
+            return p[ids,i//588]*p[ids,19+i//28%21]*p[ids,40+i%28]
+        buf.extend(pred.astype('<u2').tobytes())
+        for i in (pred,ids):
+            buf.extend(np.rint(confidence(i)*65535).astype('<u2').tobytes())
+        print(round(time.time()-start,1),seed,epoch+1,correct,round(correct*100/N,2),flush=True)
+        yield bytes(buf),pred
+packs=[]
+for a,b in zip(train(2),train(5)):
+    packs.append([a[0],b[0]])
+    print('disagree',np.count_nonzero(a[1]!=b[1]),flush=True)
+write_weights(packs)
