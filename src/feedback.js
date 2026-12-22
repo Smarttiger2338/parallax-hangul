@@ -30,24 +30,28 @@ function createFeedback(kind, labels, classify) {
     return Math.exp((-8 * distance) / Math.max(mass, 1e-8));
   }
 
-  function adjustment(x, scale = 1) {
-    const basis = centers.map(c => scale * similarity(x, c.x));
-    return slot => logits => {
-      for (let i = 0; i < centers.length; i++) {
-        const w = centers[i].weights[slot],
-          activation = basis[i];
-        for (let k = 0; k < w.length; k++) logits[k] += activation * w[k];
-      }
-    };
+  // 같은 입력은 회차가 달라도 학습 표본과의 거리가 같다.
+  function adjustment(x) {
+    const basis = centers.map(c => similarity(x, c.x));
+    const peak = basis.reduce((max, value) => Math.max(max, value), 0);
+    const apply =
+      (slot, scale = 1) =>
+      logits => {
+        for (let i = 0; i < centers.length; i++) {
+          const w = centers[i].weights[slot],
+            activation = scale * basis[i];
+          for (let k = 0; k < w.length; k++) logits[k] += activation * w[k];
+        }
+      };
+    return { peak, apply };
   }
 
-  function learn({ data, label }) {
+  function learn({ data, label }, x = decode(data)) {
     const id = labels.indexOf(label);
     if (id < 0) throw Error('Invalid target');
     const targets = block ? [(id / 588) | 0, ((id / 28) | 0) % 21, id % 28] : [id];
-    const x = decode(data),
-      weights = [],
-      previous = adjustment(x);
+    const weights = [],
+      previous = adjustment(x).apply;
     classify(x, slot => logits => {
       previous(slot)(logits);
       const delta = (weights[slot] = new Float32Array(logits.length));
@@ -71,20 +75,22 @@ function createFeedback(kind, labels, classify) {
   }
 
   // 내 학습 기록과 픽셀이 일치하면 공동 학습의 영향은 0이다.
+  function conditions(x, shared) {
+    const own = centers.length ? adjustment(x) : null;
+    const common = shared?.count ? shared.adjustment(x) : null;
+    const both =
+      own && common
+        ? slot => logits => {
+            common.apply(slot, 1 - own.peak)(logits);
+            own.apply(slot)(logits);
+          }
+        : null;
+    return [null, own?.apply, common?.apply, both];
+  }
+
   function predict(x, shared, at) {
-    if (!shared || !shared.count) return classify(x, centers.length ? adjustment(x) : undefined, at);
-    if (!centers.length) return shared.predict(x, null, at);
-    const personal = adjustment(x);
-    const mix = 1 - centers.reduce((peak, c) => Math.max(peak, similarity(x, c.x)), 0);
-    const common = shared.adjustment(x, mix);
-    return classify(
-      x,
-      slot => logits => {
-        common(slot)(logits);
-        personal(slot)(logits);
-      },
-      at,
-    );
+    const [, own, common, both] = conditions(x, shared);
+    return classify(x, both ?? own ?? common, at);
   }
 
   // 저장 순서는 1회 A, 1회 B, …, 36회 A, 36회 B다.
@@ -105,7 +111,8 @@ function createFeedback(kind, labels, classify) {
       const f = new Float32Array(bytes.buffer);
       if (f.length !== 72 * size || !f.every(v => Math.abs(v) <= 33)) throw Error('Invalid coefficients');
       const weights = Array.from({ length: 72 }, (_, i) => f.subarray(i * size, (i + 1) * size));
-      return { data, label, x: decode(data), weights };
+      const x = decode(data);
+      return { data: encode(x), label, x, weights };
     });
     centers.splice(0, centers.length, ...next);
   }
@@ -117,7 +124,15 @@ function createFeedback(kind, labels, classify) {
   function restore(records) {
     const saved = centers.splice(0);
     try {
-      for (const entry of records) learn(entry);
+      // 예전 백업에 줄바꿈이나 패딩 차이가 있어도 같은 픽셀은 한 번만 학습한다.
+      const seen = new Set();
+      for (const entry of records) {
+        const x = decode(entry.data),
+          data = encode(x);
+        if (seen.has(data)) continue;
+        seen.add(data);
+        learn({ data, label: entry.label }, x);
+      }
     } catch (e) {
       centers.splice(0, centers.length, ...saved);
       throw e;
@@ -133,6 +148,7 @@ function createFeedback(kind, labels, classify) {
   }
   return {
     adjustment,
+    conditions,
     exportModel,
     importModel,
     predict,
@@ -162,8 +178,8 @@ function mergeLessons(json, kind, adapter, labels) {
       !labels.includes(entry.label)
     )
       throw Error('data');
-    const { data, label } = entry;
-    adapter.decode(data);
+    const { label } = entry;
+    const data = adapter.encode(adapter.decode(entry.data));
     if (known.has(data)) continue;
     known.add(data);
     entries.push({ data, label });

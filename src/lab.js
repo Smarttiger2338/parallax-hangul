@@ -97,13 +97,24 @@ function setupAnalysis() {
     };
   }
   $('openScene').onclick = () => go(at);
-  $('openHeat').onclick = () => {
-    source = sample(selected);
-    sourceName = name(selected);
-    useHandwriting = false;
+  // 오답에서 넘어온 두 경로 모두 현재 표본을 사용한다.
+  let heatIndex, pickedCell;
+  function heatSource(index) {
+    if (heatIndex === index) return;
+    heatIndex = index;
+    pickedCell = null;
+    useHandwriting = index === null && !sampleName;
+    source = index === null ? ink : sample(index);
+    sourceName = index === null ? inkTitle() : name(index);
+    $('returnSource').hidden = index === (writing ? null : glyph) || (writing && !ink);
+    $('returnSource').textContent = writing ? inkTitle() + ' 보기' : '처음 글자 보기';
     resetShape();
-    show('heat');
+  }
+  $('returnSource').onclick = () => {
+    heatSource(writing ? null : glyph);
+    heat();
   };
+  $('openHeat').onclick = () => show('heat');
 
   const shape = {},
     sliders = [];
@@ -170,22 +181,22 @@ function setupAnalysis() {
       $('heatNote').textContent = '입력판에 한 글자를 쓰면 두 모델의 히트맵을 볼 수 있습니다.';
       return;
     }
-    $('heatNote').textContent =
-      sourceName +
-      ' · ' +
-      (useHandwriting ? '현재 학습 설정' : '기본 모델') +
-      ' · 4×4픽셀씩 가리고 각 모델이 고른 글자의 점수 변화를 잽니다. 두 지도는 같은 색상 척도를 씁니다.';
+    $('heatNote').textContent = sourceName + ' · ' + (useHandwriting ? '현재 학습 설정' : '기본 모델');
     const predict = x => coach.predictAt(taskKind(), x, at, useHandwriting);
     const pixels = transformInk(source, shape);
     const baseline = predict(pixels);
-    const original = predict(source);
+    const original = Object.values(shape).some(Boolean) ? predict(source) : baseline;
+    paint($('beforeInk'), source, [], null, 1);
+    paint($('afterInk'), pixels, [], null, 1);
+    const area = $('heatMaps');
+    area.classList.remove('hasCell');
     const maps = ['a', 'b'].map(key => {
       const model = key.toUpperCase(),
         canvas = $('map' + model);
       $('answer' + model).textContent = model + '　' + quickAnswer(baseline[key]);
       $('original' + model).textContent = '원본 ' + quickAnswer(original[key]);
       $('change' + model).textContent = '';
-      canvas.onpointermove = canvas.onpointerdown = null;
+      canvas.onpointermove = canvas.onpointerdown = canvas.onkeydown = null;
       paint(canvas, pixels, [], key, 1);
       return { canvas, key, model };
     });
@@ -193,17 +204,38 @@ function setupAnalysis() {
     timer = setTimeout(() => {
       const cells = occlusion(pixels, predict, baseline);
       const scale = Math.max(0.00001, ...cells.flatMap(c => [Math.abs(c.a), Math.abs(c.b)]));
-      function readCell(cell) {
-        if (!cell) return;
+      const n = Math.sqrt(cells.length);
+      area.style.setProperty('--cell', 100 / n + '%');
+      function readCell(index) {
+        pickedCell = index;
+        area.classList.toggle('hasCell', index !== null);
+        if (index === null) {
+          $('heatReadout').textContent = '칸을 짚어 비교 · 최대 ±' + (scale * 100).toFixed(2) + '%p';
+          return;
+        }
+        const cell = cells[index],
+          row = cell.y / 4,
+          col = cell.x / 4;
+        area.style.setProperty('--col', col);
+        area.style.setProperty('--row', row);
         $('heatReadout').textContent =
-          cell.y / 4 +
-          1 +
-          '행 ' +
-          (cell.x / 4 + 1) +
-          '열 가림　A ' +
-          difference(-cell.a) +
-          '　B ' +
-          difference(-cell.b);
+          row + 1 + '행 ' + (col + 1) + '열 가림　A ' + difference(-cell.a) + '　B ' + difference(-cell.b);
+      }
+      const clamp = x => Math.min(n - 1, Math.max(0, x));
+      function point(event) {
+        const box = event.currentTarget.getBoundingClientRect();
+        const x = clamp(Math.floor((n * (event.clientX - box.left)) / box.width));
+        const y = clamp(Math.floor((n * (event.clientY - box.top)) / box.height));
+        readCell(y * n + x);
+      }
+      function move(event) {
+        const delta = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[
+          event.key
+        ];
+        if (!delta) return;
+        event.preventDefault();
+        const i = pickedCell ?? Math.floor(cells.length / 2);
+        readCell(clamp(Math.floor(i / n) + delta[1]) * n + clamp((i % n) + delta[0]));
       }
       for (const { canvas, key, model } of maps) {
         paint(canvas, pixels, cells, key, scale);
@@ -213,21 +245,17 @@ function setupAnalysis() {
             ? '변화 0.05%p 미만'
             : peak.y / 4 + 1 + '행 ' + (peak.x / 4 + 1) + '열　' + difference(-peak[key]);
         $('change' + model).textContent = text;
-        canvas.setAttribute('aria-label', model + ' 최대 변화 ' + text);
-        canvas.onpointermove = canvas.onpointerdown = e => {
-          const box = canvas.getBoundingClientRect(),
-            n = Math.sqrt(cells.length);
-          const x = Math.floor((n * (e.clientX - box.left)) / box.width),
-            y = Math.floor((n * (e.clientY - box.top)) / box.height);
-          readCell(cells[y * n + x]);
-        };
+        canvas.setAttribute('aria-label', model + ' 최대 변화 ' + text + ' · 방향키로 칸 이동');
+        canvas.onpointermove = canvas.onpointerdown = point;
+        canvas.onkeydown = move;
       }
-      $('heatReadout').textContent = '칸을 짚어 점수 변화 확인 · 최대 ±' + (scale * 100).toFixed(2) + '%p';
+      readCell(pickedCell);
     }, 80);
   }
 
   const testKey = () => 'parallax.evaluation.v1.' + taskKind();
-  let tests = [];
+  let tests = [],
+    evaluation;
   $('testDraw').onclick = drawInput;
   function saveTests(next, message) {
     try {
@@ -250,7 +278,7 @@ function setupAnalysis() {
     if (!models.labels.includes(label)) $('testMessage').textContent = models.errorText;
     else if (trainedImages(models).has(data))
       $('testMessage').textContent = '이미 학습에 사용한 글씨입니다. 새로 써 주세요.';
-    else if (tests.some(t => t.data === data))
+    else if (evaluation.records.some(t => t.data === data))
       $('testMessage').textContent = '이미 평가용으로 저장한 글씨입니다.';
     else saveTests([...tests, { label, data }], '평가용으로 저장했습니다.');
   };
@@ -264,17 +292,15 @@ function setupAnalysis() {
     $('testLabel').placeholder = '정답 · ' + example;
     try {
       tests = JSON.parse(localStorage.getItem(testKey()) || '[]');
-      if (
-        !Array.isArray(tests) ||
-        !tests.every(t => labels.includes(t.label) && personal.encode(personal.decode(t.data)) === t.data)
-      )
-        throw Error();
+      if (!Array.isArray(tests) || !tests.every(t => labels.includes(t.label))) throw Error();
+      evaluation = createEvaluation(models, tests);
     } catch {
       tests = [];
+      evaluation = createEvaluation(models, []);
       $('testMessage').textContent = '이 브라우저의 평가 기록을 읽을 수 없습니다.';
       $('addTest').hidden = true;
     }
-    const { runs, n, trained } = evaluateHandwriting(models, tests, at);
+    const n = evaluation.n;
     const common = shared
       ? lessonCount(shared.count)
       : busy
@@ -285,15 +311,77 @@ function setupAnalysis() {
             ? '미연결'
             : '꺼짐';
     $('testSummary').textContent =
-      '개인 학습 ' +
+      '개인 ' +
       lessonCount(personal.count) +
-      ' · 공동 학습 ' +
+      ' · 공동 ' +
       common +
       (shared && error ? ' (이전 자료)' : '') +
       ' · 평가 ' +
       lessonCount(n) +
-      ' · 중복 제외 ' +
+      ' · 제외 ' +
       lessonCount(tests.length - n);
+    $('testHint').textContent = n
+      ? '같은 글씨의 정답률과 기본 대비 차이입니다. 적용 스위치와 관계없이 저장된 학습 자료를 비교합니다. 자료가 없는 조건은 —로 표시합니다.'
+      : '직접 쓴 평가 글씨가 필요합니다. 학습 자료와 픽셀이 같은 그림은 제외합니다.';
+    $('testCount').textContent = '평가 기록 ' + lessonCount(tests.length);
+    $('testClear').hidden = !tests.length;
+    $('testClear').textContent = '평가 기록 지우기';
+    $('testClear').onclick = () => {
+      $('testClear').textContent = '한 번 더 누르면 삭제';
+      $('testClear').onclick = () => saveTests([], '이 모드의 평가 기록을 지웠습니다.');
+    };
+    const list = $('testList');
+    list.replaceChildren();
+    let end = tests.length;
+    function more() {
+      const start = Math.max(0, end - 24);
+      while (end > start) {
+        const i = --end;
+        const { x, label, excluded } = evaluation.records[i];
+        const item = document.createElement('div'),
+          button = document.createElement('button');
+        button.textContent = '삭제';
+        button.setAttribute('aria-label', label + ' 평가 기록 삭제');
+        button.onclick = () =>
+          saveTests(
+            tests.filter((_, j) => i !== j),
+            '평가 글씨를 지웠습니다.',
+          );
+        item.append(lessonPreview(x), label + (excluded ? ' · 제외' : ''), button);
+        list.append(item);
+      }
+      $('moreTests').hidden = !end;
+    }
+    $('moreTests').onclick = more;
+    more();
+    scoreTests();
+  }
+
+  function scoreTests(sliding = false) {
+    clearTimeout(timer);
+    const job = evaluation.score(at);
+    const table = $('testTable');
+    const n = evaluation.n;
+    function calculate() {
+      const start = performance.now();
+      do {
+        const step = job.next();
+        if (step.done) {
+          renderScores(step.value, n);
+          table.removeAttribute('aria-busy');
+          $('testProgress').textContent = '';
+          return;
+        }
+      } while (performance.now() - start < 6);
+      timer = setTimeout(calculate, 0);
+    }
+    table.setAttribute('aria-busy', 'true');
+    $('testProgress').textContent = at + 1 + '회차 계산 중';
+    if (sliding) timer = setTimeout(calculate, 65);
+    else calculate();
+  }
+
+  function renderScores(runs, n) {
     $('testResults').replaceChildren(
       ...runs.map(run => {
         const row = document.createElement('tr');
@@ -302,7 +390,7 @@ function setupAnalysis() {
         row.append(name);
         for (const key of ['a', 'b']) {
           const cell = document.createElement('td');
-          if (!run.predict || !n) cell.textContent = '—';
+          if (!run.enabled || !n) cell.textContent = '—';
           else {
             cell.textContent = pct(run[key] / n);
             const detail = document.createElement('small');
@@ -317,37 +405,6 @@ function setupAnalysis() {
         }
         return row;
       }),
-    );
-    $('testHint').textContent = n
-      ? '각 조건을 따로 적용한 정답률과 기본 대비 차이입니다. 적용 스위치와 관계없이 저장된 학습 자료를 비교합니다. 자료가 없는 조건은 —로 표시합니다.'
-      : '직접 쓴 평가 글씨가 필요합니다. 학습 자료와 픽셀이 같은 그림은 제외합니다.';
-    $('testCount').textContent = '평가 기록 ' + lessonCount(tests.length);
-    $('testClear').hidden = !tests.length;
-    $('testClear').textContent = '평가 기록 지우기';
-    $('testClear').onclick = () => {
-      $('testClear').textContent = '한 번 더 누르면 삭제';
-      $('testClear').onclick = () => saveTests([], '이 모드의 평가 기록을 지웠습니다.');
-    };
-    $('testList').replaceChildren(
-      ...tests
-        .map(({ data, label }, i) => {
-          const item = document.createElement('div'),
-            button = document.createElement('button');
-          button.textContent = '삭제';
-          button.setAttribute('aria-label', label + ' 평가 기록 삭제');
-          button.onclick = () =>
-            saveTests(
-              tests.filter((_, j) => i !== j),
-              '평가 글씨를 지웠습니다.',
-            );
-          item.append(
-            lessonPreview(personal.decode(data)),
-            label + (trained.has(data) ? ' · 제외' : ''),
-            button,
-          );
-          return item;
-        })
-        .reverse(),
     );
   }
   function refreshAnalysis() {
@@ -375,6 +432,7 @@ function setupAnalysis() {
     if (panel === 'effects') effects();
   }
   function show(next) {
+    if (panel === 'mistakes' && next !== 'mistakes' && selected != null) heatSource(selected);
     panel = next;
     for (const b of tabs) {
       const active = b.dataset.panel === panel;
@@ -387,19 +445,26 @@ function setupAnalysis() {
   tabs.forEach(b => (b.onclick = () => show(b.dataset.panel)));
   $('analysisEpoch').oninput = ev => {
     at = Number(ev.target.value) - 1;
-    update();
+    if (panel === 'effects') {
+      $('analysisRound').textContent = at + 1 + '회차';
+      scoreTests(true);
+    } else update();
   };
-  modal.onclose = () => clearTimeout(timer);
+  modal.onclose = () => {
+    clearTimeout(timer);
+    evaluation = null;
+    $('moreTests').onclick = null;
+    $('testList').replaceChildren();
+  };
   $('openAnalysis').onclick = () => {
     at = epoch;
     selected = glyph;
     pairs = null;
     $('analysisEpoch').value = at + 1;
     $('mistakeKind').value = 'all';
-    source = writing ? ink : sample(glyph);
-    sourceName = writing ? inkTitle() : name(glyph);
-    useHandwriting = writing && !sampleName;
-    resetShape();
+    panel = null;
+    heatIndex = undefined;
+    heatSource(writing ? null : glyph);
     $('testLabel').value = writing ? $('truth').value : '';
     $('testMessage').textContent = '';
     show(writing ? (ink ? 'heat' : 'effects') : isMulticlass ? 'mistakes' : 'heat');

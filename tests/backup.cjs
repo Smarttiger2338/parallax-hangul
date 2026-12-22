@@ -17,6 +17,12 @@ const load = () => mergeLessons(JSON.stringify(payload), 'binary', adapter, labe
 const merged = load();
 assert.deepEqual(merged[0], original[0]);
 assert.equal(merged.length, 2);
+const wrap = data => data.slice(0, 76) + '\r\n' + data.slice(76).replace(/=+$/, '');
+payload.entries = payload.entries.map(r => ({ ...r, data: wrap(r.data) }));
+assert.deepEqual(load(), merged);
+adapter.restore([...original, ...payload.entries]);
+assert.deepEqual(adapter.serialize(), merged);
+adapter.restore(original);
 payload.kind = 'block';
 assert.throws(load, /mode/);
 payload.kind = 'binary';

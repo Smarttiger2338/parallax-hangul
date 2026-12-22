@@ -17,7 +17,7 @@
     <meta property="og:type" content="website" />
     <link rel="icon" href="src/icon.svg?v=2" type="image/svg+xml" />
     <link rel="stylesheet" href="src/style.css?v=4" />
-    <link rel="stylesheet" href="src/lab.css?v=1" />
+    <link rel="stylesheet" href="src/lab.css?v=2" />
   </head>
   <body>
     <svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -329,23 +329,25 @@
       </footer>
     </main>
     <dialog id="analysis" aria-labelledby="analysisTitle">
-      <div class="row">
-        <h2 id="analysisTitle">판정 분석</h2>
-        <button class="dismiss" aria-label="닫기">
-          <svg><use href="#close" /></svg>
-        </button>
+      <div class="labHeader">
+        <div class="row">
+          <h2 id="analysisTitle">판정 분석</h2>
+          <button class="dismiss" aria-label="닫기">
+            <svg><use href="#close" /></svg>
+          </button>
+        </div>
+        <div id="analysisTabs">
+          <button data-panel="mistakes">오답 분석</button>
+          <button data-panel="heat">히트맵 · 변형</button>
+          <button data-panel="effects">학습 효과</button>
+        </div>
+        <label class="analysisTime"
+          ><span id="analysisScope"></span
+          ><input type="range" id="analysisEpoch" min="1" max="36" aria-label="분석 회차" /><b
+            id="analysisRound"
+          ></b
+        ></label>
       </div>
-      <div id="analysisTabs">
-        <button data-panel="mistakes">오답 분석</button>
-        <button data-panel="heat">히트맵 · 변형</button>
-        <button data-panel="effects">학습 효과</button>
-      </div>
-      <label class="analysisTime"
-        ><span id="analysisScope"></span
-        ><input type="range" id="analysisEpoch" min="1" max="36" aria-label="분석 회차" /><b
-          id="analysisRound"
-        ></b
-      ></label>
       <section id="mistakes">
         <p id="mistakeNote"></p>
         <div id="mistakeFilters" class="labGrid">
@@ -382,26 +384,64 @@
         </div>
       </section>
       <section id="heat" hidden>
-        <p id="heatNote"></p>
+        <div class="labLine heatTitle">
+          <b id="heatNote"></b><button id="returnSource" class="border"></button>
+        </div>
         <button id="heatDraw" class="action border">직접 그리기</button>
         <div id="heatBody">
           <div class="labGrid" id="heatMaps">
             <div>
-              <b id="answerA"></b><small id="originalA"></small
-              ><canvas width="360" height="360" id="mapA" aria-label="A의 점수 변화"></canvas
-              ><small id="changeA"></small>
+              <b id="answerA"></b>
+              <small id="originalA"></small>
+              <div class="heatSurface">
+                <canvas
+                  width="360"
+                  height="360"
+                  tabindex="0"
+                  id="mapA"
+                  aria-label="A의 점수 변화"
+                  aria-describedby="heatReadout"
+                ></canvas>
+                <i class="heatMarker" aria-hidden="true"></i>
+              </div>
+              <small id="changeA"></small>
             </div>
             <div>
-              <b id="answerB"></b><small id="originalB"></small
-              ><canvas width="360" height="360" id="mapB" aria-label="B의 점수 변화"></canvas
-              ><small id="changeB"></small>
+              <b id="answerB"></b>
+              <small id="originalB"></small>
+              <div class="heatSurface">
+                <canvas
+                  width="360"
+                  height="360"
+                  tabindex="0"
+                  id="mapB"
+                  aria-label="B의 점수 변화"
+                  aria-describedby="heatReadout"
+                ></canvas>
+                <i class="heatMarker" aria-hidden="true"></i>
+              </div>
+              <small id="changeB"></small>
             </div>
           </div>
           <div id="heatScale"><span>가리면 상승</span><i></i><span>가리면 하락</span></div>
           <div id="heatReadout" role="status"></div>
-          <div class="labLine"><b>글자 변형</b><button class="border" id="shapeReset">원본으로</button></div>
+          <div class="labLine shapeCompare">
+            <div>
+              <span>원본</span><canvas width="96" height="96" id="beforeInk" aria-label="원본 글씨"></canvas>
+              <span aria-hidden="true">→</span>
+              <canvas width="96" height="96" id="afterInk" aria-label="변형한 글씨"></canvas><span>변형</span>
+            </div>
+            <button class="border" id="shapeReset">원본으로</button>
+          </div>
           <div id="shapeControls" class="labGrid"></div>
-          <p>입력 크기 안에서만 변형합니다. 밖으로 나간 획은 잘리며, 원본과 학습 기록은 그대로 유지됩니다.</p>
+          <details>
+            <summary>히트맵 읽는 법</summary>
+            <p>
+              칸을 짚거나 방향키로 옮겨 보세요. 같은 4×4픽셀을 가렸을 때 각 모델이 고른 글자의 점수가 얼마나
+              변하는지 보여 줍니다. 두 지도의 색 농도는 같은 척도입니다.
+            </p>
+            <p>입력 범위 밖으로 나간 획은 잘립니다. 변형해도 원본과 학습 기록은 바뀌지 않습니다.</p>
+          </details>
         </div>
       </section>
 
@@ -419,21 +459,25 @@
           </form>
           <div id="testMessage" role="status"></div>
           <p id="testSummary"></p>
-          <table id="testTable">
-            <thead>
-              <tr>
-                <th>학습 조건</th>
-                <th>모델 A</th>
-                <th>모델 B</th>
-              </tr>
-            </thead>
-            <tbody id="testResults"></tbody>
-          </table>
+          <div class="scoreArea">
+            <div id="testProgress" role="status"></div>
+            <table id="testTable">
+              <thead>
+                <tr>
+                  <th>학습 조건</th>
+                  <th>모델 A</th>
+                  <th>모델 B</th>
+                </tr>
+              </thead>
+              <tbody id="testResults"></tbody>
+            </table>
+          </div>
           <p id="testHint"></p>
           <div class="labLine">
             <b id="testCount"></b><button id="testClear" class="border">평가 기록 지우기</button>
           </div>
           <div id="testList"></div>
+          <button id="moreTests" class="action border" hidden>기록 더 보기</button>
         </div>
       </section>
     </dialog>
@@ -688,13 +732,13 @@
     <script src="src/block-atlas.js?v=4"></script>
     <script src="src/block-map.js?v=3"></script>
     <script src="src/ink-view.js?v=3"></script>
-    <script src="src/feedback.js?v=4"></script>
+    <script src="src/feedback.js?v=5"></script>
     <script src="src/contribution.js?v=3"></script>
     <script src="src/community.js?v=6"></script>
     <script src="src/coach.js?v=6"></script>
     <script src="src/training.js?v=4"></script>
-    <script src="src/analysis.js?v=1"></script>
-    <script src="src/lab.js?v=1"></script>
+    <script src="src/analysis.js?v=2"></script>
+    <script src="src/lab.js?v=2"></script>
     <script src="src/app.js?v=7"></script>
   </body>
 </html>

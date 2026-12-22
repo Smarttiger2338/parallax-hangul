@@ -14,7 +14,7 @@ const {
   answerScore,
   occlusion,
   transformInk,
-  evaluateHandwriting,
+  createEvaluation,
 } = require('../scripts/models.cjs');
 
 async function checkCache(binary) {
@@ -59,15 +59,26 @@ function checkPredictions(kind, labels, classify, image, other, test) {
   const shared = createFeedback(kind, labels, classify);
   const models = { personal, shared, classify };
   const tests = [image, other, test, test].map(x => ({ data: personal.encode(x), label: labels[0] }));
-  assert.equal(evaluateHandwriting(models, tests, at).n, 3);
+  assert.equal(createEvaluation(models, tests).n, 3);
   personal.teach(image, labels[0]);
   shared.teach(other, labels[1]);
-  const { runs, n } = evaluateHandwriting(models, tests, at);
-  assert.equal(n, 1);
+  const wrapped = personal
+    .serialize()
+    .map(r => ({ ...r, data: r.data.slice(0, 76) + '\n' + r.data.slice(76) }));
+  personal.restore(wrapped);
+  const evaluation = createEvaluation(models, tests);
+  assert.equal(evaluation.n, 1);
+  const job = evaluation.score(at);
+  assert.equal(job.next().done, false);
+  const { value: runs, done } = job.next();
+  assert.ok(done);
+  assert.equal(evaluation.score(at).next().value, runs);
+  assert.equal(evaluation.score(at + 1).next().done, false);
   const x = personal.decode(tests[2].data);
   const answers = [classify(x), personal.predict(x), shared.predict(x), personal.predict(x, shared)];
   for (const [i, run] of runs.entries()) {
-    assert.deepEqual(run.predict(x), [answers[i][at]]);
+    assert.ok(run.enabled);
+    assert.deepEqual(classify(x, personal.conditions(x, shared)[i], at), [answers[i][at]]);
     for (const key of ['a', 'b']) {
       const p = answers[i][at][key];
       const expected = kind === 'binary' ? p < 0.5 : p.label === labels[0];
@@ -113,6 +124,17 @@ async function main() {
   assert.equal(same.ids[0], blocks.index('결'));
   assert.equal(same.pairs[0][0], '받침 ㄹ → ㅌ');
   assert.equal(same.pairs[0][1].length, 15);
+  assert.deepEqual(
+    same.pairs[0][1].slice(0, 2).map(i => blocks.labels[i]),
+    ['결', '출'],
+  );
+  for (const [, ids] of same.pairs) {
+    const members = new Set(ids);
+    assert.deepEqual(
+      ids,
+      same.ids.filter(i => members.has(i)),
+    );
+  }
   const x = blocks.image(same.ids[0]);
   const { a } = atlas.classify(x, null, 35)[0];
   assert.equal(answerScore(a, '곁'), a.score);

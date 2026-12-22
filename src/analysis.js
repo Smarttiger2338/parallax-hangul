@@ -22,19 +22,21 @@ function mistakeList(view, at, filter) {
         });
       } else keys.add(labels[truth] + ' → ' + labels[answer]);
     }
-    for (const key of keys) {
-      if (!pairs.has(key)) pairs.set(key, []);
-      pairs.get(key).push(i);
-    }
     let changes = 0;
     for (let j = 1; j < frames.length; j++) {
       const prev = frames[j - 1],
         next = frames[j];
       if (prev.a.winner[i] !== next.a.winner[i] || prev.b.winner[i] !== next.b.winner[i]) changes++;
     }
-    rows.push({ i, changes });
+    rows.push({ i, changes, keys });
   }
   rows.sort((a, b) => b.changes - a.changes);
+  for (const { i, keys } of rows) {
+    for (const key of keys) {
+      if (!pairs.has(key)) pairs.set(key, []);
+      pairs.get(key).push(i);
+    }
+  }
   return { ids: rows.map(r => r.i), pairs: [...pairs].sort((a, b) => b[1].length - a[1].length) };
 }
 
@@ -111,25 +113,43 @@ function trainedImages({ personal, shared }) {
   return new Set([...personal.serialize(), ...(shared?.serialize() ?? [])].map(r => r.data));
 }
 
-function evaluateHandwriting(models, tests, at) {
+// 평가 자료나 학습 모델이 바뀌면 새 평가를 시작한다. 회차 이동 중에는 거리와 집계를 재사용한다.
+function createEvaluation(models, tests) {
   const { personal, shared, classify } = models;
-  const trained = trainedImages(models);
-  const runs = [
-    ['기본', x => classify(x, null, at)],
-    ['개인', personal.count && (x => personal.predict(x, null, at))],
-    ['공동', shared?.count && (x => shared.predict(x, null, at))],
-    ['개인 + 공동', personal.count && shared?.count && (x => personal.predict(x, shared, at))],
-  ].map(([name, predict]) => ({ name, predict, a: 0, b: 0 }));
-  const seen = new Set();
-  for (const { data, label } of tests) {
-    if (trained.has(data) || seen.has(data)) continue;
-    seen.add(data);
+  const trained = trainedImages(models),
+    seen = new Set(),
+    samples = [],
+    cache = new Map();
+  const records = tests.map(({ data, label }) => {
     const x = personal.decode(data);
-    for (const run of runs) {
-      if (!run.predict) continue;
-      const [result] = run.predict(x);
-      for (const key of ['a', 'b']) if (topAnswer(result[key]).label === label) run[key]++;
+    const key = personal.encode(x);
+    const excluded = trained.has(key) || seen.has(key);
+    const record = { data: key, label, x, excluded };
+    if (!excluded) samples.push(record);
+    seen.add(key);
+    return record;
+  });
+  const enabled = [true, !!personal.count, !!shared?.count, !!(personal.count && shared?.count)];
+  function* score(at) {
+    if (cache.has(at)) return cache.get(at);
+    const runs = ['기본', '개인', '공동', '개인 + 공동'].map((name, i) => ({
+      name,
+      enabled: enabled[i],
+      a: 0,
+      b: 0,
+    }));
+    for (const sample of samples) {
+      const { x, label } = sample;
+      sample.conditions ??= personal.conditions(x, shared);
+      for (const [i, run] of runs.entries()) {
+        if (!run.enabled) continue;
+        const [result] = classify(x, sample.conditions[i], at);
+        for (const key of ['a', 'b']) if (topAnswer(result[key]).label === label) run[key]++;
+      }
+      yield;
     }
+    cache.set(at, runs);
+    return runs;
   }
-  return { runs, n: seen.size, trained };
+  return { records, n: samples.length, score };
 }

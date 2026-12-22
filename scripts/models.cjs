@@ -29,7 +29,7 @@ const api = Function(
     fixture, rasterInk, jamo, lab: createLab(), blocks: createBlocks(jamo, rasterInk),
     createAtlas, createBlockAtlas, decodeCheckpoints, createFeedback, mergeLessons,
     inkTrace, renderInkTrace, runTraining, trainBinary, createLab,
-    trainingKey, trainedFrames, validTraining, mistakeList, answerScore, occlusion, transformInk, evaluateHandwriting
+    trainingKey, trainedFrames, validTraining, mistakeList, answerScore, occlusion, transformInk, createEvaluation
   };
 `,
 )();
