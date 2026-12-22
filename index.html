@@ -194,7 +194,7 @@
           <section id="coach" aria-label="손글씨 학습" hidden>
             <div class="row">
               <label for="truth">정답</label>
-              <button type="button" id="manageLessons">학습 기록 0</button>
+              <button type="button" id="manageLessons">내 학습 기록 0개</button>
             </div>
             <form id="teachForm">
               <input
@@ -212,7 +212,7 @@
             <p id="lessonHint"></p>
             <label id="applyWrap" hidden>
               <input id="applyFeedback" type="checkbox" checked />
-              내 학습 적용
+              내 학습 기록 적용
             </label>
             <div role="status" aria-live="polite">
               <div id="lessonMessage" hidden></div>
@@ -294,7 +294,7 @@
       </section>
       <footer>
         <div class="transport">
-          <button id="play" aria-label="학습 기록 재생">
+          <button id="play" aria-label="학습 회차 재생">
             <svg><use href="#playIcon" /></svg>
           </button>
           <div>
@@ -339,7 +339,7 @@
           <svg><use href="#close" /></svg>
         </button>
       </div>
-      <p>아래 주소를 복사하세요. 손글씨와 개인 학습 기록은 포함되지 않습니다.</p>
+      <p>아래 주소를 복사하세요. 손글씨, 예시 글자, 내 학습 기록은 링크에 포함되지 않습니다.</p>
       <input id="shareUrl" aria-label="공유 주소" readonly />
     </dialog>
     <dialog id="community" aria-labelledby="communityTitle">
@@ -361,8 +361,8 @@
       <div id="sharedSamples"></div>
       <h3>손글씨 공유</h3>
       <p>
-        학습 기록에서 글씨 한 장을 골라 GitHub 공개 이슈로 올리세요. 검사를 통과하면 다음 배포 때 반영됩니다.
-        GitHub 로그인은 글씨를 올릴 때만 필요합니다.
+        내 학습 기록에서 글씨 한 장을 골라 GitHub 공개 이슈로 올리세요. 검사를 통과하면 다음 배포 때
+        반영됩니다. GitHub 로그인은 글씨를 올릴 때만 필요합니다.
       </p>
       <button id="chooseLesson" class="action"></button>
       <p class="fine">
@@ -410,7 +410,7 @@
         <input id="lessonFile" type="file" accept=".json,application/json" hidden />
       </div>
       <p class="backupNote">
-        백업과 삭제는 개인 기록에만 적용됩니다. 공유를 중단하려면 GitHub에서 제출한 이슈를 닫으세요.
+        백업과 삭제는 내 학습 기록에만 적용됩니다. 공유를 중단하려면 GitHub에서 제출한 이슈를 닫으세요.
       </p>
       <div id="backupMessage" role="status"></div>
       <div id="lessonList"></div>
@@ -481,14 +481,14 @@
         </p>
       </details>
       <details>
-        <summary>개인 기록과 공동 학습</summary>
+        <summary>내 학습 기록과 공동 학습</summary>
         <p>
-          개인 기록은 현재 브라우저에 저장됩니다. <b>학습 기록</b>에서 백업하거나 삭제할 수 있습니다.
-          공유하려면 글씨 한 장을 골라 GitHub에 공개 이슈로 제출하세요.
+          직접 가르친 글씨는 이 브라우저에만 저장됩니다. <b>내 학습 기록</b>에서 백업하거나 삭제할 수
+          있습니다. 공유하려면 글씨 한 장을 골라 GitHub에 공개 이슈로 제출하세요.
         </p>
         <p>
-          다른 사람이 공유한 글씨도 손글씨 판정에 반영됩니다. 기본 모델과 비교하려면 <b>내 학습 적용</b>과
-          <b>공동 학습</b>을 모두 끄세요.
+          다른 사람이 공유한 글씨도 손글씨 판정에 반영됩니다. 기본 모델과 비교하려면
+          <b>내 학습 기록 적용</b>과 <b>공동 학습</b>을 모두 끄세요.
         </p>
       </details>
       <p class="projectLinks">
@@ -564,9 +564,9 @@
     <script src="src/ink-view.js?v=3"></script>
     <script src="src/feedback.js?v=3"></script>
     <script src="src/contribution.js?v=3"></script>
-    <script src="src/community.js?v=4"></script>
-    <script src="src/coach.js?v=4"></script>
+    <script src="src/community.js?v=5"></script>
+    <script src="src/coach.js?v=5"></script>
     <script src="src/training.js?v=3"></script>
-    <script src="src/app.js?v=5"></script>
+    <script src="src/app.js?v=6"></script>
   </body>
 </html>

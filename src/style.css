@@ -1606,7 +1606,7 @@ main:not(.drawing) h1 {
   }
 }
 
-/* 개인 학습 */
+/* 내 학습 기록 */
 #coach {
   position: absolute;
   left: 3vw;

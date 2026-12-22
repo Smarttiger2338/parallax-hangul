@@ -11,13 +11,16 @@ function createCommunity({ tasks, custom, changed, history }) {
     if (!remote) return '로컬';
     if (busy && !revision) return '연결 중';
     if (error && !revision) return '재시도';
-    return adapter.count + '개';
+    return lessonCount(adapter.count);
   }
 
   function statusMessage({ busy, error, revision, adapter }) {
     if (!remote) return '공동 학습은 웹사이트에서 이용할 수 있습니다.';
     if (busy) return '최신 학습 결과 확인 중';
-    if (error) return revision ? '연결 실패 · 이전 결과 유지' : '공동 학습 연결 실패 · 개인 학습 가능';
+    if (error)
+      return revision
+        ? '연결 실패 · 이전 결과 유지'
+        : '공동 학습 연결 실패 · 내 학습 기록은 계속 사용할 수 있습니다.';
     if (!enabled) return '공동 학습 꺼짐';
     if (!adapter.count) return '이 모드에 반영된 글씨가 없습니다.';
     return '손글씨 판정과 3D에 적용 중입니다. 예시와 검증 점수는 그대로입니다.';
@@ -27,7 +30,7 @@ function createCommunity({ tasks, custom, changed, history }) {
     if (!current) return;
     const { kind, adapter, busy, numbers } = current;
     get('communityButton').textContent = '공동 학습  ' + buttonLabel(current) + '  ›';
-    get('communityMode').textContent = tasks[kind].name + ' · ' + adapter.count + '개';
+    get('communityMode').textContent = tasks[kind].name + ' · ' + lessonCount(adapter.count);
     get('syncCommunity').disabled = busy || !remote;
     get('communityStatus').textContent = statusMessage(current);
     if (get('community').open) {

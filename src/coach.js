@@ -66,17 +66,17 @@ function createCoach({ tasks, redraw, format, custom }) {
     submit.disabled = !enabled;
     input.disabled = !enabled;
     input.placeholder = tasks[kind].example;
-    get('manageLessons').textContent = '학습 기록 ' + adapter.count;
+    get('manageLessons').textContent = '내 학습 기록 ' + lessonCount(adapter.count);
     apply.checked = applied;
-    get('applyWrap').hidden = !adapter.count;
+    get('applyWrap').hidden = isExample || !adapter.count;
     get('chooseLesson').disabled = !adapter.count;
     get('chooseLesson').textContent = adapter.count
-      ? '공유할 글씨 선택 · ' + adapter.count + '개'
-      : '공유할 학습 기록 없음';
+      ? '내 학습 기록에서 선택 · ' + lessonCount(adapter.count)
+      : '공유할 글씨 없음';
     const hint = get('lessonHint');
     if (isExample) hint.textContent = '직접 쓴 글씨만 학습할 수 있습니다.';
     else if (!saved) hint.textContent = '저장 실패 · 현재 탭에서만 적용';
-    else hint.textContent = '개인 기록은 이 브라우저에만 저장됩니다.';
+    else hint.textContent = '내 학습 기록은 이 브라우저에만 저장됩니다.';
   }
 
   function classify(kind, x, example, ready) {
@@ -128,7 +128,7 @@ function createCoach({ tasks, redraw, format, custom }) {
     const replaced = adapter.teach(image, label);
     current.applied = true;
     save();
-    status('‘' + label + '’ ' + (replaced ? '내 정답 갱신' : '개인 학습 완료'));
+    status('‘' + label + '’ ' + (replaced ? '정답 수정 완료' : '학습 완료'));
     redraw();
   };
   apply.onchange = () => {
@@ -141,11 +141,11 @@ function createCoach({ tasks, redraw, format, custom }) {
     const records = current.adapter.serialize(),
       list = get('lessonList');
     list.replaceChildren();
-    get('lessonScope').textContent = tasks[current.kind].name + ' · ' + records.length + '개';
+    get('lessonScope').textContent = tasks[current.kind].name + ' · ' + lessonCount(records.length);
     get('noLessons').hidden = !!records.length;
     get('backup').disabled = !records.length;
     get('removeAll').hidden = !records.length;
-    get('removeAll').textContent = '이 모드의 학습 기록 모두 지우기';
+    get('removeAll').textContent = '이 모드의 내 학습 기록 모두 지우기';
     get('removeAll').onclick = () => {
       get('removeAll').textContent = '한 번 더 누르면 모두 삭제됩니다';
       get('removeAll').onclick = () => remove([]);
@@ -172,7 +172,7 @@ function createCoach({ tasks, redraw, format, custom }) {
       name.textContent = label;
       button.textContent = '삭제';
       button.className = 'border';
-      button.setAttribute('aria-label', label + ' 학습 기록 삭제');
+      button.setAttribute('aria-label', '내 학습 기록에서 ‘' + label + '’ 삭제');
       button.onclick = () => remove(records.filter((_, j) => j !== i));
       row.append(canvas, name, share, button);
       list.append(row);
@@ -214,7 +214,9 @@ function createCoach({ tasks, redraw, format, custom }) {
         redraw();
         showHistory();
       }
-      output.textContent = added ? '학습 기록 ' + added + '개를 추가했습니다.' : '모두 저장된 글씨입니다.';
+      output.textContent = added
+        ? '내 학습 기록에 ' + lessonCount(added) + '를 추가했습니다.'
+        : '모두 저장된 글씨입니다.';
       if (!state.saved) output.textContent += ' 저장 공간이 부족해 현재 탭에서만 적용됩니다.';
     } catch (err) {
       if (err.message === 'mode') output.textContent = '백업과 같은 모드를 선택한 뒤 불러오세요.';

@@ -70,7 +70,7 @@ function createFeedback(kind, labels, classify) {
     centers.push({ data, label, x, weights });
   }
 
-  // 개인 기록과 같은 글씨면 공동 학습의 영향은 0이다.
+  // 내 학습 기록과 픽셀이 일치하면 공동 학습의 영향은 0이다.
   function predict(x, shared) {
     if (!shared || !shared.count) return classify(x, centers.length ? adjustment(x) : undefined);
     if (!centers.length) return shared.predict(x);

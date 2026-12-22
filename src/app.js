@@ -2,6 +2,7 @@
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const formatCount = new Intl.NumberFormat('ko-KR').format;
+const lessonCount = count => formatCount(count) + '개';
 
 function param(key, min, max, fallback) {
   const x = Number(params.get(key));
@@ -219,6 +220,10 @@ function createAnswerPanel(name) {
   };
 }
 
+function inkTitle() {
+  return sampleName ? '예시 글자 ‘' + sampleName + '’' : '내 손글씨';
+}
+
 function showGlyph(i) {
   const ctx = $('glyph').getContext('2d'),
     pixels = writing ? ink : inAtlas() ? record.image : lab.probe(i);
@@ -236,11 +241,11 @@ function showGlyph(i) {
     }
   ctx.globalAlpha = 1;
   if (writing) {
-    $('sampleTitle').textContent = sampleName ? '예시 글자 · ' + sampleName : '내 손글씨';
+    $('sampleTitle').textContent = inkTitle();
     $('id').textContent = side + ' × ' + side + ' px';
     let detail = '';
     if (ink)
-      detail = coach.count ? '내 학습 적용 · ' + formatCount(coach.count) + '개' : '크기·위치 자동 보정';
+      detail = coach.count ? '내 학습 기록 ' + lessonCount(coach.count) + ' 적용' : '크기·위치 자동 보정';
     $('roundness').textContent = detail;
     $('width').textContent = epoch + 1 + '회차';
     return;
@@ -319,6 +324,7 @@ function refreshInk() {
     ? coach.classify(taskKind(), ink, sampleName, blockMode || letterFrames.length === 36)
     : null;
   $('traceOpen').disabled = !results;
+  $('trace').textContent = sampleName ? '예시 3D' : '손글씨 3D';
   $('trace').hidden = !ink || (writing && !tracking);
   $('vol').textContent = $('trace').hidden ? '3D 궤적' : '검증 3D';
   $('vol').title = writing && !tracking && results ? '이 글자의 3D 궤적 보기' : '검증 글자의 3D 궤적 보기';
@@ -338,7 +344,7 @@ const showSample = createPad(
 for (const [name, first, last] of jamo.groups) {
   const title = document.createElement('h3'),
     items = document.createElement('div');
-  title.textContent = name + ' · ' + (last - first);
+  title.textContent = name + ' · ' + (last - first) + '종';
   items.className = 'letters';
   for (let i = first; i < last; i++) {
     const b = document.createElement('button');
@@ -479,7 +485,7 @@ function stop() {
   clearInterval(playing);
   playing = null;
   $('play').querySelector('use').setAttribute('href', '#playIcon');
-  $('play').setAttribute('aria-label', '학습 기록 재생');
+  $('play').setAttribute('aria-label', '학습 회차 재생');
 }
 
 function play() {
@@ -552,16 +558,9 @@ function updateChartLabels() {
   const scoreTitle = isMulticlass ? '회차별 1위 글자 점수' : '회차별 ㅇ 점수';
   $('scores').setAttribute('aria-label', scoreTitle + ', A 실선과 B 점선');
   $('chartTitle').textContent = writing ? scoreTitle : '회차별 불일치 수';
-  $('sampleTitle').textContent = writing ? '내 손글씨' : '선택한 글자';
+  $('sampleTitle').textContent = writing ? inkTitle() : '선택한 글자';
   $('bars').hidden = writing;
   $('scores').toggleAttribute('hidden', !writing);
-  if (writing) {
-    $('csv').textContent = '손글씨 36회 판정 저장 · CSV';
-    $('png').textContent = tracking ? '손글씨 3D 저장 · PNG' : '손글씨 판정 저장 · PNG';
-  } else {
-    $('csv').textContent = inAtlas() ? '선택 범위 판정 기록 저장 · CSV' : '전체 판정 기록 저장 · CSV';
-    $('png').textContent = '현재 시각화 저장 · PNG';
-  }
 }
 
 function setView(mode) {
@@ -597,7 +596,7 @@ function setView(mode) {
   $('studio').hidden = !writing || tracking;
   for (const v of ['map', 'vol', 'write', 'trace']) $(v).setAttribute('aria-pressed', mode === v);
   document.querySelector('.tools').hidden = flat || (writing && !tracking);
-  const title = sampleName ? '예시 글자 · ' + sampleName : '내 손글씨';
+  const title = inkTitle();
   $('traceTitle').textContent = title;
   scene.view(flat, inAtlas() ? view : null, tracking && results ? inkTrace(paths, results, title) : null);
   scene.spin(rotating && (!writing || tracking));
@@ -708,7 +707,17 @@ function dialog(id) {
 }
 document.querySelectorAll('.dismiss').forEach(b => (b.onclick = () => b.closest('dialog').close()));
 $('about').onclick = () => dialog('info');
-$('export').onclick = () => dialog('save');
+$('export').onclick = () => {
+  if (writing) {
+    const title = inkTitle();
+    $('png').textContent = title + (tracking ? ' 3D 저장 · PNG' : ' 판정 저장 · PNG');
+    $('csv').textContent = title + ' 36회 판정 저장 · CSV';
+  } else {
+    $('png').textContent = '현재 시각화 저장 · PNG';
+    $('csv').textContent = inAtlas() ? '선택 범위 판정 기록 저장 · CSV' : '전체 판정 기록 저장 · CSV';
+  }
+  dialog('save');
+};
 $('mode').onchange = () => {
   $('seedBox').hidden = $('seed').disabled = $('mode').value !== 'custom';
 };
@@ -745,11 +754,7 @@ function inkSnapshot() {
   ctx.fillRect(0, 0, 1120, 620);
   ctx.fillStyle = '#f1f6fb';
   ctx.font = '600 32px sans-serif';
-  ctx.fillText(
-    'PARALLAX   /   ' + (sampleName ? '예시 ' + sampleName : '내 손글씨') + '     ' + (epoch + 1) + '회차',
-    48,
-    68,
-  );
+  ctx.fillText('PARALLAX   /   ' + inkTitle() + '     ' + (epoch + 1) + '회차', 48, 68);
   ctx.drawImage($('ink'), 32, 108, 400, 400);
   ctx.drawImage($('glyph'), 450, 220, 176, 176);
   ['A', 'B'].forEach((m, i) => {
@@ -771,12 +776,15 @@ function inkSnapshot() {
   ctx.fillText('36회 중 ' + results.filter(r => r.diff).length + '회 불일치', 704, 542);
   return image;
 }
-$('png').onclick = () =>
-  (writing && !tracking ? inkSnapshot() : scene.snapshot()).toBlob(b =>
-    download(b, 'epoch-' + (epoch + 1) + '.png'),
-  );
+$('png').onclick = () => {
+  const prefix = writing && sampleName ? 'example-' + sampleName + '-' : '';
+  const name = prefix + 'epoch-' + (epoch + 1) + '.png';
+  const image = writing && !tracking ? inkSnapshot() : scene.snapshot();
+  image.toBlob(blob => download(blob, name));
+};
 $('csv').onclick = () => {
   const seedB = config.mode === 'custom' ? config.seed : '';
+  const example = writing && sampleName ? 'example-' + sampleName + '.csv' : '';
   if (blockMode) {
     const header = writing
       ? 'epoch,A_label,A_score,B_label,B_score,disagree'
@@ -809,7 +817,7 @@ $('csv').onclick = () => {
       });
     download(
       new Blob(chunks, { type: 'text/csv;charset=utf-8' }),
-      writing ? 'syllable-drawing.csv' : 'syllables.csv',
+      example || (writing ? 'syllable-drawing.csv' : 'syllables.csv'),
     );
     return;
   }
@@ -857,7 +865,10 @@ $('csv').onclick = () => {
       }
       data.push(row.join(','));
     });
-    download(new Blob(['\ufeff' + data.join('\r\n')], { type: 'text/csv;charset=utf-8' }), 'jamo.csv');
+    download(
+      new Blob(['\ufeff' + data.join('\r\n')], { type: 'text/csv;charset=utf-8' }),
+      example || 'jamo.csv',
+    );
     return;
   }
   if (writing) {
@@ -960,7 +971,7 @@ $('share').onclick = async () => {
   try {
     await navigator.clipboard.writeText(link);
     $('notice').textContent = writing
-      ? '빈 입력판 링크 복사 완료 · 손글씨 제외'
+      ? '빈 입력판 링크를 복사했습니다.'
       : '현재 글자와 회차의 링크를 복사했습니다.';
     $('notice').hidden = false;
     clearTimeout(noticeTimer);
