@@ -19,6 +19,7 @@ const files = [
   'ink-view',
   'feedback',
   'training',
+  'analysis',
 ];
 const api = Function(
   files.map(source).join('\n') +
@@ -27,7 +28,8 @@ const api = Function(
   return {
     fixture, rasterInk, jamo, lab: createLab(), blocks: createBlocks(jamo, rasterInk),
     createAtlas, createBlockAtlas, decodeCheckpoints, createFeedback, mergeLessons,
-    inkTrace, renderInkTrace, runTraining, trainBinary, createLab
+    inkTrace, renderInkTrace, runTraining, trainBinary, createLab,
+    trainingKey, trainedFrames, validTraining, mistakeList, answerScore, occlusion, transformInk, evaluateHandwriting
   };
 `,
 )();

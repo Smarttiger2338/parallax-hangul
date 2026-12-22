@@ -79,7 +79,7 @@ function createCoach({ tasks, redraw, format, custom }) {
     else hint.textContent = '내 학습 기록은 이 브라우저에만 저장됩니다.';
   }
 
-  function classify(kind, x, example, ready) {
+  function classify(kind, x, example) {
     active = true;
     if (current?.kind !== kind) {
       clearReport();
@@ -88,8 +88,8 @@ function createCoach({ tasks, redraw, format, custom }) {
     image = x;
     isExample = !!example;
     rows = null;
-    const shared = ready ? community.select(kind) : null;
-    if (image && ready) {
+    const shared = community.select(kind);
+    if (image) {
       if (isExample) rows = tasks[kind].classify(image);
       else if (current.applied) rows = current.adapter.predict(image, shared);
       else rows = shared ? shared.predict(image) : tasks[kind].classify(image);
@@ -236,6 +236,26 @@ function createCoach({ tasks, redraw, format, custom }) {
   });
   return {
     classify,
+    evaluation(kind) {
+      const { adapter } = cache.get(kind) || load(kind);
+      const { classify, labels, example, error } = tasks[kind];
+      return {
+        personal: adapter,
+        classify,
+        labels,
+        example,
+        errorText: error,
+        ...community.snapshot(kind, true),
+      };
+    },
+    predictAt(kind, x, at, handwritten) {
+      if (handwritten && current?.kind === kind) {
+        const { shared, enabled } = community.snapshot(kind);
+        if (current.applied) return current.adapter.predict(x, enabled ? shared : null, at)[0];
+        if (enabled && shared) return shared.predict(x, null, at)[0];
+      }
+      return tasks[kind].classify(x, null, at)[0];
+    },
     report,
     clearReport,
     visible(flag) {

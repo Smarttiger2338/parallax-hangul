@@ -75,16 +75,17 @@ function createLab() {
     return 1 / (1 + Math.exp(-sum));
   }
 
-  function classify(frames, pixels, feedback) {
+  function classify(frames, pixels, feedback, at) {
     const x = compact(pixels),
       scratch = new Float64Array(H);
-    return frames.map(({ weights }, j) => {
+    function classifyFrame({ weights }, j) {
       const a = infer(weights[0], x, scratch, feedback?.(2 * j)),
         b = infer(weights[1], x, scratch, feedback?.(2 * j + 1));
       const circleA = a >= 0.5;
       const circleB = b >= 0.5;
       return { a, b, diff: circleA !== circleB };
-    });
+    }
+    return at == null ? frames.map(classifyFrame) : [classifyFrame(frames[at], at)];
   }
 
   function model(data) {

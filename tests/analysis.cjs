@@ -1,0 +1,138 @@
+const assert = require('node:assert/strict');
+const {
+  blockAtlas,
+  blocks,
+  lab,
+  fixture,
+  jamo,
+  createAtlas,
+  createFeedback,
+  trainingKey,
+  trainedFrames,
+  validTraining,
+  mistakeList,
+  answerScore,
+  occlusion,
+  transformInk,
+  evaluateHandwriting,
+} = require('../scripts/models.cjs');
+
+async function checkCache(binary) {
+  const base = { mode: 'base', rate: 0.075, seed: 42 };
+  const custom = { ...base, mode: 'custom' };
+  assert.equal(trainingKey(base), trainingKey({ ...base, seed: 1 }));
+  assert.notEqual(trainingKey(custom), trainingKey({ ...custom, seed: 1 }));
+  assert.notEqual(trainingKey(base), trainingKey({ ...base, rate: 0.15 }));
+  assert.ok(validTraining('binary', binary));
+  assert.ok(!validTraining('jamo', binary));
+  assert.ok(!validTraining('binary', binary.slice(1)));
+  let count = 0;
+  const compute = () => {
+    count++;
+    return binary;
+  };
+  for (const config of [base, base, custom, custom]) await trainedFrames('binary', config, compute);
+  assert.equal(count, 2);
+}
+
+function checkPredictions(kind, labels, classify, image, other, test) {
+  const at = 16;
+  const predict = x => classify(x, null, at)[0];
+  const baseline = predict(image);
+  assert.deepEqual(baseline, classify(image)[at]);
+  const copy = image.slice();
+  const cells = occlusion(image, predict, baseline);
+  assert.equal(cells.length, image.length / 16);
+  assert.ok(cells.every(c => Math.abs(c.a) <= 1 && Math.abs(c.b) <= 1));
+  assert.ok(cells.some(c => Math.abs(c.a) > 0.001));
+  assert.deepEqual(image, copy);
+  const shape = { width: 0, slant: 0, dx: 0, dy: 0 };
+  assert.deepEqual(transformInk(image, shape), Float64Array.from(copy));
+  for (const change of [{ width: -0.6 }, { width: 1 }, { slant: 17 }, { dx: -3.5 }, { dy: 2 }]) {
+    const altered = transformInk(image, { ...shape, ...change });
+    assert.ok(altered.every(v => v >= 0 && v <= 1));
+    assert.notDeepEqual(altered, copy);
+  }
+  assert.deepEqual(image, copy);
+
+  const personal = createFeedback(kind, labels, classify);
+  const shared = createFeedback(kind, labels, classify);
+  const models = { personal, shared, classify };
+  const tests = [image, other, test, test].map(x => ({ data: personal.encode(x), label: labels[0] }));
+  assert.equal(evaluateHandwriting(models, tests, at).n, 3);
+  personal.teach(image, labels[0]);
+  shared.teach(other, labels[1]);
+  const { runs, n } = evaluateHandwriting(models, tests, at);
+  assert.equal(n, 1);
+  const x = personal.decode(tests[2].data);
+  const answers = [classify(x), personal.predict(x), shared.predict(x), personal.predict(x, shared)];
+  for (const [i, run] of runs.entries()) {
+    assert.deepEqual(run.predict(x), [answers[i][at]]);
+    for (const key of ['a', 'b']) {
+      const p = answers[i][at][key];
+      const expected = kind === 'binary' ? p < 0.5 : p.label === labels[0];
+      assert.equal(run[key], Number(expected));
+    }
+  }
+}
+
+async function main() {
+  const binary = [];
+  lab.run(fixture, {}, f => binary.push(f));
+  await checkCache(binary);
+  checkPredictions(
+    'binary',
+    ['ㅁ', 'ㅇ'],
+    (x, adjust, at) => lab.classify(binary, x, adjust, at),
+    lab.probe(556),
+    lab.probe(25),
+    lab.probe(18),
+  );
+  const image = new Float64Array(400);
+  image[0] = 1;
+  const flip = x => ({ a: x[0] ? 0.9 : 0.1, b: x[0] ? 0.1 : 0.9 });
+  const [cell, empty] = occlusion(image, flip, flip(image));
+  assert.equal(cell.a, 0.8);
+  assert.equal(cell.b, 0.8);
+  assert.equal(empty.a, 0);
+
+  const atlas = blockAtlas(),
+    view = atlas.subset();
+  for (const [key, count] of [
+    ['all', 520],
+    ['4', 144],
+    ['lost', 56],
+    ['3', 33],
+    ['1', 179],
+    ['2', 164],
+  ]) {
+    assert.equal(mistakeList(view, 35, key).ids.length, count);
+  }
+  assert.equal(mistakeList(view, 0, 'lost').ids.length, 0);
+  const same = mistakeList(view, 35, '4');
+  assert.equal(same.ids[0], blocks.index('결'));
+  assert.equal(same.pairs[0][0], '받침 ㄹ → ㅌ');
+  assert.equal(same.pairs[0][1].length, 15);
+  const x = blocks.image(same.ids[0]);
+  const { a } = atlas.classify(x, null, 35)[0];
+  assert.equal(answerScore(a, '곁'), a.score);
+  assert.ok(Number.isFinite(answerScore(a, '힣')));
+  checkPredictions('block', blocks.labels, atlas.classify, x, blocks.image(28), blocks.image(1763));
+
+  const rows = [];
+  jamo.runAtlas({}, f => rows.push(f));
+  assert.ok(validTraining('jamo', rows));
+  const letters = createAtlas(jamo, rows).subset(-1);
+  assert.equal(mistakeList(letters, 35, 'all').ids.length, 23);
+  checkPredictions(
+    'jamo',
+    jamo.labels,
+    (x, adjust, at) => jamo.classify(rows, x, adjust, at),
+    ...letters.images.slice(0, 3),
+  );
+  console.log('모드별 캐시, 오답 집계, 가림 실험, 글자 변형, 평가 표본 분리 확인');
+}
+main().catch(err => {
+  console.error(err);
+  process.exitCode = 1;
+});

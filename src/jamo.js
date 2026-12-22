@@ -407,13 +407,14 @@ function createJamo(raster) {
     return { ...ranked[0], ranked };
   }
 
-  function classify(frames, pixels, feedback) {
+  function classify(frames, pixels, feedback, at) {
     const x = pack(pixels);
-    return frames.map((f, j) => {
+    function classifyFrame(f, j) {
       const a = predict(f.a, x, feedback?.(2 * j)),
         b = predict(f.b, x, feedback?.(2 * j + 1));
       return { a, b, diff: a.label !== b.label };
-    });
+    }
+    return at == null ? frames.map(classifyFrame) : [classifyFrame(frames[at], at)];
   }
   return {
     labels,

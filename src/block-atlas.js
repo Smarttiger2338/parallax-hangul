@@ -62,19 +62,20 @@ function createBlockAtlas(blocks, weights) {
         for (const c of t)
           ranked.push({ label: labels[588 * a + 28 * b + c], score: x[a] * x[19 + b] * x[40 + c] });
     ranked.sort((a, b) => b.score - a.score);
-    return { ...ranked[0], ranked: ranked.slice(0, 3) };
+    return { ...ranked[0], ranked: ranked.slice(0, 3), probabilities: x };
   }
   const ids = Array.from(labels.keys());
   const checkpoints = weights.map(([a, b]) => {
     return validationFrame({ a: unpack(a), b: unpack(b) }, ids, size);
   });
 
-  function classify(image, feedback) {
-    return checkpoints.map((f, j) => {
+  function classify(image, feedback, at) {
+    function classifyFrame(f, j) {
       const a = predict(f.a, image, feedback?.(2 * j)),
         b = predict(f.b, image, feedback?.(2 * j + 1));
       return { a, b, diff: a.label !== b.label };
-    });
+    }
+    return at == null ? checkpoints.map(classifyFrame) : [classifyFrame(checkpoints[at], at)];
   }
 
   function record(i) {

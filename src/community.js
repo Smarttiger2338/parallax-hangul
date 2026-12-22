@@ -100,16 +100,21 @@ function createCommunity({ tasks, custom, changed, history }) {
     } finally {
       state.busy = false;
       if (state === current) status();
+      if (states.get(kind) === state) window.dispatchEvent(new Event('communitysync'));
     }
   }
 
-  function select(kind) {
-    visible = true;
+  function stateFor(kind) {
     if (!states.has(kind)) {
       const { labels, classify } = tasks[kind];
       states.set(kind, { kind, adapter: createFeedback(kind, labels, classify), numbers: [], last: 0 });
     }
-    const next = states.get(kind);
+    return states.get(kind);
+  }
+
+  function select(kind) {
+    visible = true;
+    const next = stateFor(kind);
     if (next !== current) {
       current = next;
       status();
@@ -159,6 +164,16 @@ function createCommunity({ tasks, custom, changed, history }) {
   }
   return {
     select,
+    snapshot(kind, refresh = false) {
+      const state = stateFor(kind);
+      if (refresh && enabled) sync(state);
+      return {
+        shared: state?.revision ? state.adapter : null,
+        enabled,
+        busy: !!state?.busy,
+        error: !!state?.error,
+      };
+    },
     share,
     hide() {
       visible = false;

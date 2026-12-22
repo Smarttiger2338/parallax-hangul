@@ -71,16 +71,20 @@ function createFeedback(kind, labels, classify) {
   }
 
   // 내 학습 기록과 픽셀이 일치하면 공동 학습의 영향은 0이다.
-  function predict(x, shared) {
-    if (!shared || !shared.count) return classify(x, centers.length ? adjustment(x) : undefined);
-    if (!centers.length) return shared.predict(x);
+  function predict(x, shared, at) {
+    if (!shared || !shared.count) return classify(x, centers.length ? adjustment(x) : undefined, at);
+    if (!centers.length) return shared.predict(x, null, at);
     const personal = adjustment(x);
     const mix = 1 - centers.reduce((peak, c) => Math.max(peak, similarity(x, c.x)), 0);
     const common = shared.adjustment(x, mix);
-    return classify(x, slot => logits => {
-      common(slot)(logits);
-      personal(slot)(logits);
-    });
+    return classify(
+      x,
+      slot => logits => {
+        common(slot)(logits);
+        personal(slot)(logits);
+      },
+      at,
+    );
   }
 
   // 저장 순서는 1회 A, 1회 B, …, 36회 A, 36회 B다.
@@ -135,6 +139,7 @@ function createFeedback(kind, labels, classify) {
     teach,
     restore,
     serialize,
+    encode,
     decode,
     get count() {
       return centers.length;

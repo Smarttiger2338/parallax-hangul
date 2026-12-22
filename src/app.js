@@ -17,7 +17,7 @@ const K = jamo.labels.length;
 let blockMode = !['#vol', '#map', '#vowels', '#consonants', '#draw', '#binary'].includes(location.hash);
 let isMulticlass = location.hash !== '#binary';
 const inAtlas = () => isMulticlass && !writing;
-const visibleFrames = () => (blockMode || inAtlas() ? view.frames : frames);
+const visibleFrames = () => (isMulticlass ? view.frames : frames);
 
 let epoch = param('epoch', 1, 36, isMulticlass ? 36 : 17) - 1;
 let glyph = 0;
@@ -290,21 +290,21 @@ const coach = createCoach({
       example: '예) 한',
       error: '가부터 힣까지 한 글자를 입력하세요.',
       labels: blocks.labels,
-      classify: (x, adjust) => blockAtlas.classify(x, adjust),
+      classify: (x, adjust, at) => blockAtlas.classify(x, adjust, at),
     },
     jamo: {
       name: '자모',
       example: '예) ㅏ',
       error: '자음이나 모음 한 글자를 입력하세요.',
       labels: jamo.labels,
-      classify: (x, adjust) => jamo.classify(letterFrames, x, adjust),
+      classify: (x, adjust, at) => jamo.classify(letterFrames, x, adjust, at),
     },
     binary: {
       name: 'ㅁ · ㅇ 실험',
       example: 'ㅁ / ㅇ',
       error: 'ㅁ 또는 ㅇ을 입력하세요.',
       labels: ['ㅁ', 'ㅇ'],
-      classify: (x, adjust) => lab.classify(frames, x, adjust),
+      classify: (x, adjust, at) => lab.classify(frames, x, adjust, at),
     },
   },
   custom: () => config.mode !== 'base' || config.rate !== 0.075,
@@ -320,9 +320,7 @@ function taskKind() {
 function refreshInk() {
   ink = blockMode ? blocks.pixels(paths) : rasterInk(paths, isMulticlass ? 0.79 : 1.15);
   coach.visible(writing);
-  results = writing
-    ? coach.classify(taskKind(), ink, sampleName, blockMode || letterFrames.length === 36)
-    : null;
+  results = writing && view ? coach.classify(taskKind(), ink, sampleName) : null;
   $('traceOpen').disabled = !results;
   $('trace').textContent = sampleName ? '예시 3D' : '손글씨 3D';
   $('trace').hidden = !ink || (writing && !tracking);
@@ -452,7 +450,7 @@ function draw() {
   if (writing) $('peak').textContent = isMulticlass ? 'A 실선 · B 점선' : 'A 실선 · B 점선 · 기준 50%';
   else $('peak').textContent = '최대 ' + formatCount(Math.max(...rows.map(r => r.diff.length))) + '개';
   $('export').disabled = !hasInput;
-  $('share').disabled = false;
+  $('openAnalysis').disabled = $('share').disabled = false;
   showGlyph(glyph);
   if (!writing || tracking) scene.select(epoch, glyph);
 }
@@ -615,7 +613,7 @@ function modeLabel() {
 
 function busy(message) {
   document.querySelector('main').inert = true;
-  $('settings').disabled = $('share').disabled = $('export').disabled = true;
+  $('openAnalysis').disabled = $('settings').disabled = $('share').disabled = $('export').disabled = true;
   $('loading').textContent = message;
   $('loading').hidden = false;
 }
@@ -652,16 +650,16 @@ async function switchTask(all, syllables = false) {
   if (blockMode) blockEpoch = epoch;
   else if (isMulticlass) letterEpoch = epoch;
   else binaryEpoch = epoch;
+  if (sampleName) showSample(null);
   blockMode = syllables;
   isMulticlass = all;
   record = null;
   if (blockMode) epoch = blockEpoch;
   else epoch = isMulticlass ? letterEpoch : binaryEpoch;
-  if (blockMode) view = blockView;
-  else view = atlas?.subset(filterIndex);
-  if (sampleName) showSample(null);
-  setView(currentView());
-  if (!blockMode && !frames.length) train();
+  if (blockMode) {
+    view = blockView;
+    setView(currentView());
+  } else await train();
 }
 $('syllables').onclick = () => switchTask(true, true);
 $('allLetters').onclick = () => switchTask(true);
@@ -731,6 +729,7 @@ $('settings').onclick = () => {
 $('config').onsubmit = ev => {
   ev.preventDefault();
   $('options').close();
+  coach.invalidate();
   config = { mode: $('mode').value, rate: +$('rate').value, seed: +$('seed').value };
   train();
 };
@@ -913,32 +912,41 @@ async function train() {
   busy('두 모델 학습 중');
   $('play').disabled = true;
 
-  [frames, letterFrames] = await Promise.all([
-    runTraining([createLab], trainBinary, { fixture, config }),
-    runTraining([rasterInk, createJamo], trainJamo, config, epochNumber => {
-      $('loading').textContent = '자모 51종 학습 중　' + epochNumber + ' / 36';
-    }),
-  ]);
-  for (const frame of frames) {
-    frame.diff = [];
-    for (let i = 0; i < frame.a.length; i++) {
-      if (different(frame, i)) frame.diff.push(i);
-    }
-  }
-  atlas = createAtlas(jamo, letterFrames);
-  view = atlas.subset(filterIndex);
+  view = null;
   record = null;
-  if (letterGlyph === null) {
-    const frame = view.frames[letterEpoch];
-    const id = param('id', 0, K * 40 - 1, -1);
-    letterGlyph = view.indices.includes(id) ? id : (frame.diff[0] ?? frame.misses[0] ?? view.indices[0]);
+  if (isMulticlass) {
+    const next = await trainedFrames('jamo', config, () =>
+      runTraining([rasterInk, createJamo], trainJamo, config, epochNumber => {
+        $('loading').textContent = '자모 51종 학습 중　' + epochNumber + ' / 36';
+      }),
+    );
+    if (next !== letterFrames) atlas = createAtlas(jamo, next);
+    letterFrames = next;
+    view = atlas.subset(filterIndex);
+    if (letterGlyph === null) {
+      const frame = view.frames[letterEpoch];
+      const id = param('id', 0, K * 40 - 1, -1);
+      letterGlyph = view.indices.includes(id) ? id : (frame.diff[0] ?? frame.misses[0] ?? view.indices[0]);
+    }
+  } else {
+    const next = await trainedFrames('binary', config, () =>
+      runTraining([createLab], trainBinary, { fixture, config }),
+    );
+    if (next !== frames) {
+      frames = next;
+      for (const frame of frames) {
+        frame.diff = [];
+        for (let i = 0; i < frame.a.length; i++) {
+          if (different(frame, i)) frame.diff.push(i);
+        }
+      }
+      scene.data(frames);
+    }
+    view = { frames };
   }
-  if (isMulticlass) glyph = letterGlyph;
   $('loading').hidden = true;
   $('play').disabled = false;
   document.querySelector('main').inert = false;
-  coach.invalidate();
-  scene.data(frames);
   setView(currentView());
 }
 
@@ -1024,4 +1032,5 @@ async function start() {
   else setView('vol');
   if (!blockMode) train();
 }
+setupAnalysis();
 start();

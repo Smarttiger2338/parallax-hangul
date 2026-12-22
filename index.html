@@ -17,6 +17,7 @@
     <meta property="og:type" content="website" />
     <link rel="icon" href="src/icon.svg?v=2" type="image/svg+xml" />
     <link rel="stylesheet" href="src/style.css?v=4" />
+    <link rel="stylesheet" href="src/lab.css?v=1" />
   </head>
   <body>
     <svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -53,6 +54,7 @@
       </div>
       <span class="subtitle">한글 손글씨 인식</span>
       <nav aria-label="실험 도구">
+        <button id="openAnalysis" aria-haspopup="dialog" disabled>판정 분석</button>
         <button id="share" aria-label="링크 복사" title="현재 실험 링크 복사" disabled>
           <svg viewBox="0 0 24 24">
             <path
@@ -69,9 +71,9 @@
           <svg><use href="#down" /></svg>
           <span>내보내기</span>
         </button>
-        <button id="settings" class="border" disabled>
+        <button id="settings" class="border" aria-label="실험 설정" disabled>
           <svg><use href="#tune" /></svg>
-          실험 설정
+          <span>실험 설정</span>
         </button>
       </nav>
     </header>
@@ -326,6 +328,115 @@
         <button class="border" id="speed" title="재생 속도">1×</button>
       </footer>
     </main>
+    <dialog id="analysis" aria-labelledby="analysisTitle">
+      <div class="row">
+        <h2 id="analysisTitle">판정 분석</h2>
+        <button class="dismiss" aria-label="닫기">
+          <svg><use href="#close" /></svg>
+        </button>
+      </div>
+      <div id="analysisTabs">
+        <button data-panel="mistakes">오답 분석</button>
+        <button data-panel="heat">히트맵 · 변형</button>
+        <button data-panel="effects">학습 효과</button>
+      </div>
+      <label class="analysisTime"
+        ><span id="analysisScope"></span
+        ><input type="range" id="analysisEpoch" min="1" max="36" aria-label="분석 회차" /><b
+          id="analysisRound"
+        ></b
+      ></label>
+      <section id="mistakes">
+        <p id="mistakeNote"></p>
+        <div id="mistakeFilters" class="labGrid">
+          <select id="mistakeKind" aria-label="오답 유형">
+            <option value="all">한쪽이라도 오답</option>
+            <option value="4">같은 오답</option>
+            <option value="lost">둘 다 맞힌 적 있는 같은 오답</option>
+            <option value="3">서로 다른 오답</option>
+            <option value="1">A만 정답</option>
+            <option value="2">B만 정답</option>
+          </select>
+          <select id="mistakePair" aria-label="정답에서 오답으로 바뀐 글자 쌍"></select>
+        </div>
+        <div class="labLine">
+          <b id="mistakeCount"></b>
+          <button id="prevMistake" class="border">이전</button>
+          <button id="nextMistake" class="border">다음</button>
+        </div>
+        <div id="mistakeCard">
+          <div class="labLine labSample">
+            <div id="mistakeImage"></div>
+            <div>
+              <b id="mistakeName"></b>
+              <div id="mistakeAnswers"></div>
+            </div>
+          </div>
+          <p>회차를 누르면 해당 시점의 3D 궤적으로 이동합니다.</p>
+          <div id="mistakeHistory"></div>
+          <div id="mistakeKey"></div>
+          <div class="labGrid">
+            <button class="action border" id="openHeat">히트맵 보기</button>
+            <button class="action" id="openScene">3D에서 보기</button>
+          </div>
+        </div>
+      </section>
+      <section id="heat" hidden>
+        <p id="heatNote"></p>
+        <button id="heatDraw" class="action border">직접 그리기</button>
+        <div id="heatBody">
+          <div class="labGrid" id="heatMaps">
+            <div>
+              <b id="answerA"></b><small id="originalA"></small
+              ><canvas width="360" height="360" id="mapA" aria-label="A의 점수 변화"></canvas
+              ><small id="changeA"></small>
+            </div>
+            <div>
+              <b id="answerB"></b><small id="originalB"></small
+              ><canvas width="360" height="360" id="mapB" aria-label="B의 점수 변화"></canvas
+              ><small id="changeB"></small>
+            </div>
+          </div>
+          <div id="heatScale"><span>가리면 상승</span><i></i><span>가리면 하락</span></div>
+          <div id="heatReadout" role="status"></div>
+          <div class="labLine"><b>글자 변형</b><button class="border" id="shapeReset">원본으로</button></div>
+          <div id="shapeControls" class="labGrid"></div>
+          <p>입력 크기 안에서만 변형합니다. 밖으로 나간 획은 잘리며, 원본과 학습 기록은 그대로 유지됩니다.</p>
+        </div>
+      </section>
+
+      <section id="effects" hidden>
+        <p>
+          새로 쓴 글씨와 정답을 평가용으로 따로 저장하세요. 이 브라우저에서만 비교하며, 평가 기록은 학습하거나
+          공개하지 않습니다.
+        </p>
+        <button id="testDraw" class="action border">직접 그리기로 이동</button>
+        <div id="testBody">
+          <form id="addTest" class="labLine">
+            <div id="testImage"></div>
+            <input id="testLabel" type="text" required autocomplete="off" aria-label="평가용 정답" />
+            <button type="submit" class="border">평가용으로 저장</button>
+          </form>
+          <div id="testMessage" role="status"></div>
+          <p id="testSummary"></p>
+          <table id="testTable">
+            <thead>
+              <tr>
+                <th>학습 조건</th>
+                <th>모델 A</th>
+                <th>모델 B</th>
+              </tr>
+            </thead>
+            <tbody id="testResults"></tbody>
+          </table>
+          <p id="testHint"></p>
+          <div class="labLine">
+            <b id="testCount"></b><button id="testClear" class="border">평가 기록 지우기</button>
+          </div>
+          <div id="testList"></div>
+        </div>
+      </section>
+    </dialog>
     <dialog id="loadError">
       <h2>완성형 모델 로드 실패</h2>
       <p id="errorText"></p>
@@ -470,6 +581,21 @@
         </p>
       </details>
       <details>
+        <summary>판정 분석 사용하기</summary>
+        <p>
+          <b>오답 분석</b>에서 두 모델이 똑같이 틀린 글자를 골라 보세요. 회차 번호를 누르면 그때의 3D 궤적으로
+          이동합니다.
+        </p>
+        <p>
+          <b>히트맵 · 변형</b>에서 빨간 칸을 가리면 원래 답의 점수가 내려가고 파란 칸을 가리면 올라갑니다.
+          획의 굵기나 기울기, 위치를 바꿔도 원본은 그대로 남습니다.
+        </p>
+        <p>
+          새 글씨를 쓴 뒤 <b>학습 효과</b>에서 정답을 입력하고 <b>평가용으로 저장</b>을 누르세요. 같은 글씨를
+          학습에 쓰면 평가에서 빠집니다.
+        </p>
+      </details>
+      <details>
         <summary>손글씨로 비교하기</summary>
         <p>
           <b>직접 그리기</b>에서 한 글자를 쓰고 <b>3D로 보기</b>를 누르세요. 민트색 선은 A, 주황색 선은 B의
@@ -551,22 +677,24 @@
       <button id="csv" class="border action">전체 판정 기록 저장 · CSV</button>
     </dialog>
     <script src="src/fixture.js?v=3"></script>
-    <script src="src/network.js?v=3"></script>
+    <script src="src/network.js?v=4"></script>
     <script src="src/scene.js?v=4"></script>
     <script src="src/ink.js?v=3"></script>
-    <script src="src/jamo.js?v=3"></script>
+    <script src="src/jamo.js?v=4"></script>
     <script src="src/atlas.js?v=3"></script>
     <script src="src/atlas-view.js?v=4"></script>
     <script src="src/syllables.js?v=4"></script>
     <script src="src/checkpoints.js?v=3"></script>
-    <script src="src/block-atlas.js?v=3"></script>
+    <script src="src/block-atlas.js?v=4"></script>
     <script src="src/block-map.js?v=3"></script>
     <script src="src/ink-view.js?v=3"></script>
-    <script src="src/feedback.js?v=3"></script>
+    <script src="src/feedback.js?v=4"></script>
     <script src="src/contribution.js?v=3"></script>
-    <script src="src/community.js?v=5"></script>
-    <script src="src/coach.js?v=5"></script>
-    <script src="src/training.js?v=3"></script>
-    <script src="src/app.js?v=6"></script>
+    <script src="src/community.js?v=6"></script>
+    <script src="src/coach.js?v=6"></script>
+    <script src="src/training.js?v=4"></script>
+    <script src="src/analysis.js?v=1"></script>
+    <script src="src/lab.js?v=1"></script>
+    <script src="src/app.js?v=7"></script>
   </body>
 </html>
