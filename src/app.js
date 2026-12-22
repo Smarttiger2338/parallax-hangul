@@ -1,13 +1,8 @@
 'use strict';
 const $ = id => document.getElementById(id);
-const params = new URLSearchParams(location.search);
 const formatCount = new Intl.NumberFormat('ko-KR').format;
 const lessonCount = count => formatCount(count) + '개';
 
-function param(key, min, max, fallback) {
-  const x = Number(params.get(key));
-  return params.has(key) && Number.isInteger(x) && x >= min && x <= max ? x : fallback;
-}
 const lab = createLab();
 const jamo = createJamo(rasterInk);
 const blocks = createBlocks(jamo, rasterInk);
@@ -23,13 +18,36 @@ function route(hash, view) {
   return { all, syllables, mode, group };
 }
 
-const initial = route(location.hash, params.get('view'));
+function readAddress({ hash, search }) {
+  const params = new URLSearchParams(search);
+  function param(key, min, max, fallback) {
+    const x = Number(params.get(key));
+    return params.has(key) && Number.isInteger(x) && x >= min && x <= max ? x : fallback;
+  }
+  const target = route(hash, params.get('view'));
+  const letters = target.all && !target.syllables;
+  const max = letters ? K * 40 : target.syllables ? blocks.size : 1025;
+  target.id = param('id', 0, max - 1, null);
+  target.group = letters ? param('group', -3, K - 1, target.group) : -1;
+  target.level = target.syllables ? param('level', 0, 2, 0) : 0;
+  target.epoch = param('epoch', 1, 36, target.all ? 36 : 17) - 1;
+  const order = params.get('order');
+  const rate = Number(params.get('rate'));
+  target.config = {
+    mode: ['custom', 'same'].includes(order) ? order : 'base',
+    rate: [0.025, 0.075, 0.15, 0.3].includes(rate) ? rate : 0.075,
+    seed: param('seed', 0, 999999, 42),
+  };
+  return target;
+}
+
+const initial = readAddress(location);
 let blockMode = initial.syllables;
 let isMulticlass = initial.all;
 const inAtlas = () => isMulticlass && !writing;
 const visibleFrames = () => (isMulticlass ? view.frames : frames);
 
-let epoch = param('epoch', 1, 36, isMulticlass ? 36 : 17) - 1;
+let epoch = initial.epoch;
 let glyph = 0;
 let view = null;
 let record = null;
@@ -43,8 +61,8 @@ let blockView = null;
 let binaryEpoch = isMulticlass ? 16 : epoch;
 let letterEpoch = isMulticlass && !blockMode ? epoch : 35;
 let blockEpoch = 35;
-let binaryGlyph = initial.all ? 556 : param('id', 0, 1024, 556);
-const initialLetterId = initial.all && !initial.syllables ? param('id', 0, K * 40 - 1, -1) : -1;
+let binaryGlyph = initial.all ? 556 : (initial.id ?? 556);
+const initialLetterId = initial.all && !initial.syllables ? (initial.id ?? -1) : -1;
 let letterGlyph = null;
 let blockGlyph = null;
 
@@ -60,14 +78,9 @@ let ink = null;
 let results = null;
 let experimentTime;
 
-let config = { mode: 'base', rate: 0.075, seed: 42 };
+let config = blockMode ? { mode: 'base', rate: 0.075, seed: 42 } : initial.config;
 const groupNames = { '-1': 'all', '-2': 'consonants', '-3': 'vowels' };
-let filterIndex = initial.all && !initial.syllables ? param('group', -3, K - 1, initial.group) : -1;
-if (!blockMode) {
-  if (['custom', 'same'].includes(params.get('order'))) config.mode = params.get('order');
-  config.seed = param('seed', 0, 999999, 42);
-  if ([0.025, 0.075, 0.15, 0.3].includes(+params.get('rate'))) config.rate = +params.get('rate');
-}
+let filterIndex = initial.group;
 
 for (const [id, set] of [
   ['initial', blocks.L],
@@ -88,6 +101,7 @@ function changeBlocks(l, v = -1, i = null) {
   scene.view(flat, view);
   updateBars();
   draw();
+  syncAddress(true);
 }
 $('initial').onchange = () => changeBlocks(+$('initial').value);
 $('medial').onchange = () => changeBlocks(+$('initial').value, +$('medial').value);
@@ -143,6 +157,7 @@ function filterLetter(c) {
   scene.view(flat, view);
   updateBars();
   draw();
+  syncAddress(true);
 }
 
 function updateBars() {
@@ -299,6 +314,7 @@ const coach = createCoach({
       example: '예) 한',
       error: '가부터 힣까지 한 글자를 입력하세요.',
       labels: blocks.labels,
+      weights: () => blockAtlas.checkpoints.map(({ a, b }) => [a.layers, b.layers]),
       classify: (x, adjust, at) => blockAtlas.classify(x, adjust, at),
     },
     jamo: {
@@ -306,6 +322,7 @@ const coach = createCoach({
       example: '예) ㅏ',
       error: '자음이나 모음 한 글자를 입력하세요.',
       labels: jamo.labels,
+      weights: () => letterFrames.map(({ a, b }) => ({ a, b })),
       classify: (x, adjust, at) => jamo.classify(letterFrames, x, adjust, at),
     },
     binary: {
@@ -313,6 +330,7 @@ const coach = createCoach({
       example: 'ㅁ / ㅇ',
       error: 'ㅁ 또는 ㅇ을 입력하세요.',
       labels: ['ㅁ', 'ㅇ'],
+      weights: () => frames.map(({ weights }) => ({ weights })),
       classify: (x, adjust, at) => lab.classify(frames, x, adjust, at),
     },
   },
@@ -332,6 +350,7 @@ function refreshInk() {
   coach.visible(writing);
   results = writing && view ? coach.classify(taskKind(), ink, sampleName) : null;
   $('traceOpen').disabled = !results;
+  $('trace').disabled = coach.restoring;
   $('trace').textContent = sampleName ? '예시 3D' : '손글씨 3D';
   $('trace').hidden = !ink || (writing && !tracking);
   $('vol').textContent = $('trace').hidden ? '3D 궤적' : '검증 3D';
@@ -431,7 +450,7 @@ function draw() {
     }
   }
   $('status').dataset.diff = !!current?.diff;
-  $('status').textContent = predictionStatus(current);
+  $('status').textContent = coach.restoring ? '기록 복원 중' : predictionStatus(current);
   $('historyCount').textContent = (scores ? scores.filter(x => x.diff).length : '—') + ' / 36회';
   const list = choices();
   for (const [id, dir] of [
@@ -460,7 +479,8 @@ function draw() {
   if (writing) $('peak').textContent = isMulticlass ? 'A 실선 · B 점선' : 'A 실선 · B 점선 · 기준 50%';
   else $('peak').textContent = '최대 ' + formatCount(Math.max(...rows.map(r => r.diff.length))) + '개';
   $('export').disabled = !hasInput;
-  $('openAnalysis').disabled = $('share').disabled = false;
+  $('openAnalysis').disabled = coach.restoring;
+  $('share').disabled = false;
   showGlyph(glyph);
   if (!writing || tracking) scene.select(epoch, glyph);
 }
@@ -475,6 +495,7 @@ function select(j, i) {
   } else if (inAtlas()) letterGlyph = i;
   else if (!isMulticlass) binaryGlyph = i;
   draw();
+  syncAddress();
 }
 
 function changeGlyph(dir) {
@@ -501,12 +522,14 @@ function play() {
   if (epoch === 35) {
     epoch = 0;
     draw();
+    syncAddress();
   }
   $('play').querySelector('use').setAttribute('href', '#pauseIcon');
   $('play').setAttribute('aria-label', '일시 정지');
   playing = setInterval(() => {
     epoch++;
     draw();
+    syncAddress();
     if (epoch === 35) stop();
   }, 700 / speed);
 }
@@ -650,8 +673,8 @@ async function prepareBlocks() {
   }
 }
 
-async function switchTask(all, syllables = false, mode = currentView()) {
-  if (isMulticlass === all && blockMode === syllables) return setView(mode);
+async function switchTask(all, syllables = false, mode = currentView(), target = null) {
+  if (!target && isMulticlass === all && blockMode === syllables) return setView(mode);
   if (syllables && !blockAtlas) {
     stop();
     if (!(await prepareBlocks())) return;
@@ -660,32 +683,65 @@ async function switchTask(all, syllables = false, mode = currentView()) {
   if (blockMode) blockEpoch = epoch;
   else if (isMulticlass) letterEpoch = epoch;
   else binaryEpoch = epoch;
-  if (sampleName) showSample(null);
+  if (sampleName && (all !== isMulticlass || syllables !== blockMode)) showSample(null);
   blockMode = syllables;
   isMulticlass = all;
   record = null;
+  if (target) {
+    if (!blockMode && trainingKey(target.config) !== trainingKey(config)) coach.invalidate();
+    if (!blockMode) config = target.config;
+    if (blockMode) {
+      blockEpoch = target.epoch;
+      restoreBlockSelection(target);
+    } else if (isMulticlass) {
+      letterEpoch = target.epoch;
+      filterIndex = target.group;
+      $('letterFilter').value = String(filterIndex);
+      letterGlyph = target.id;
+    } else {
+      binaryEpoch = target.epoch;
+      binaryGlyph = target.id ?? 556;
+    }
+  }
   if (blockMode) epoch = blockEpoch;
   else epoch = isMulticlass ? letterEpoch : binaryEpoch;
   if (blockMode) {
     view = blockView;
     setView(mode);
-  } else await train(mode);
+  } else await train(mode, target ? -1 : initialLetterId);
 }
 
-function syncAddress() {
+// 모드와 필터 변경은 방문 기록에 남기고, 연속으로 움직이는 회차와 표본은 현재 항목만 갱신한다.
+let lastAddress = location.href;
+function syncAddress(push = false, keepURL = false) {
   if (location.protocol === 'file:' || !view || $('loadError').open) return;
-  history.replaceState(null, '', experimentURL());
+  const url = keepURL ? location.href : experimentURL();
+  const target = {
+    all: isMulticlass,
+    syllables: blockMode,
+    mode: currentView(),
+    epoch,
+    id: glyph,
+    group: filterIndex,
+    level: blockMode ? view.level : 0,
+    config,
+  };
+  const state = { parallax: target, url };
+  if (push && (url !== location.href || history.state?.parallax?.mode !== target.mode))
+    history.pushState(state, '', url);
+  else history.replaceState(state, '', url);
+  lastAddress = location.href;
 }
 
 function chooseTask(all, syllables = false) {
   const url = location.href;
   navigation = switchTask(all, syllables).then(() => {
-    if (location.href === url) syncAddress();
+    if (location.href === url) syncAddress(true);
   });
 }
 function chooseView(mode) {
   setView(mode);
-  syncAddress();
+  syncAddress(true);
 }
 $('syllables').onclick = () => chooseTask(true, true);
 $('allLetters').onclick = () => chooseTask(true);
@@ -759,7 +815,7 @@ $('config').onsubmit = ev => {
   config = { mode: $('mode').value, rate: +$('rate').value, seed: +$('seed').value };
   const url = location.href;
   navigation = train().then(() => {
-    if (location.href === url) syncAddress();
+    if (location.href === url) syncAddress(true);
   });
 };
 
@@ -966,7 +1022,7 @@ $('csv').onclick = () => {
   download(new Blob(['\ufeff' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8' }), 'predictions.csv');
 };
 
-async function train(mode = currentView()) {
+async function train(mode = currentView(), requestedId = initialLetterId) {
   stop();
   busy('두 모델 학습 중');
   $('play').disabled = true;
@@ -983,9 +1039,9 @@ async function train(mode = currentView()) {
     if (next !== letterFrames) atlas = createAtlas(jamo, next);
     letterFrames = next;
     view = atlas.subset(filterIndex);
-    if (letterGlyph === null) {
+    if (!view.indices.includes(letterGlyph)) {
       const frame = view.frames[letterEpoch];
-      const id = initialLetterId;
+      const id = requestedId;
       letterGlyph = view.indices.includes(id) ? id : (frame.diff[0] ?? frame.misses[0] ?? view.indices[0]);
     }
   } else {
@@ -1067,39 +1123,46 @@ $('fallback').onclick = () => {
   else setView(writing ? 'write' : flat ? 'map' : 'vol');
 };
 
+function restoreBlockSelection({ id, level }) {
+  blockGlyph = id ?? blockAtlas.subset().frames[35].diff[0] ?? blocks.index('한');
+  const l = level ? Math.floor(blockGlyph / 588) : -1;
+  const v = level === 2 ? Math.floor(blockGlyph / 28) % 21 : -1;
+  blockView = blockAtlas.subset(l, v);
+  $('initial').value = l;
+  $('medial').disabled = l < 0;
+  $('medial').value = v;
+  $('lookup').value = level === 2 ? blocks.labels[blockGlyph] : '';
+}
+
 async function start() {
+  const url = location.href;
   if (blockMode) {
     blockEpoch = epoch;
     if (!(await prepareBlocks())) return;
-    const id = param('id', 0, blocks.size - 1, blockGlyph);
-    const level = param('level', 0, 2, 0);
-    if (level) {
-      const l = Math.floor(id / 588),
-        v = level === 2 ? Math.floor(id / 28) % 21 : -1;
-      blockView = blockAtlas.subset(l, v);
-      $('initial').value = l;
-      $('medial').disabled = false;
-      $('medial').value = v;
-      if (level === 2) $('lookup').value = blocks.labels[id];
-    }
-    blockGlyph = id;
+    if (initial.id !== null || initial.level) restoreBlockSelection(initial);
     view = blockView;
-  }
-  if (blockMode) setView(initial.mode);
-  else await train(initial.mode);
+    setView(initial.mode);
+  } else await train(initial.mode);
+  if (url === location.href) syncAddress(false, blockMode === initial.syllables);
 }
 setupAnalysis();
 let navigation = start();
-window.addEventListener('hashchange', () => {
+
+function followAddress() {
   const url = location.href;
+  const saved = history.state?.url === url ? history.state.parallax : null;
+  if (lastAddress === url && (!saved || currentView() === saved.mode)) return;
+  // 해시만 바꾼 링크는 이전 모드의 쿼리를 물려받지 않는다.
+  const fragmentOnly = !saved && new URL(lastAddress).search === location.search;
+  const target = saved ?? readAddress(fragmentOnly ? { hash: location.hash, search: '' } : location);
+  lastAddress = url;
+  stop();
   navigation = navigation.then(async () => {
     if (url !== location.href) return;
     for (const modal of document.querySelectorAll('dialog[open]')) modal.close();
-    const { all, syllables, mode, group } = route(location.hash);
-    await switchTask(all, syllables, mode);
-    if (url !== location.href || $('loadError').open) return;
-    if (all && !syllables && !writing && group !== filterIndex) filterLetter(group);
-    // 이전 링크의 id, group, level이 다른 실험에 남지 않도록 한다.
-    if (location.search) syncAddress();
+    await switchTask(target.all, target.syllables, target.mode, target);
+    if (url === location.href) syncAddress(false, !fragmentOnly || !location.search);
   });
-});
+}
+window.addEventListener('popstate', followAddress);
+window.addEventListener('hashchange', followAddress);

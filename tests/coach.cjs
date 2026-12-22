@@ -113,8 +113,11 @@ for (const raw of ['{', 'null', '""', '[{"label":"ㄹ"}]', '']) {
   assert.equal(meta.personal_count, 1);
   assert.equal(meta.community_applied, 1);
   assert.equal(meta.community_revision, '1234');
-  data.set(key, '[]');
   teach();
+  assert.match(get('lessonMessage').textContent, /이미 저장/);
+  data.set(key, '[]');
+  get('truth').value = 'ㅇ';
+  get('teachForm').onsubmit({ preventDefault() {} });
   assert.equal(data.get(key), '[]');
   assert.match(get('lessonHint').textContent, /덮어쓰지/);
 }

@@ -149,6 +149,35 @@ async function checkEvaluation() {
     await restore(new Blob([JSON.stringify({ ...payload, ...change })]));
     assert.deepEqual(JSON.parse(storage.get(key)), payload.entries);
   }
+  $('testConfirm').focus = () => {};
+  storage.set(key, '{');
+  tabs.get('effects').onclick();
+  assert.equal($('testRecovery').hidden, false);
+  assert.equal($('testRestore').disabled, false);
+  await restore(backup);
+  assert.equal(storage.get(key), '{');
+  assert.equal($('testConfirm').hidden, false);
+  $('testConfirm').onclick();
+  assert.equal([...storage].find(([k]) => k.startsWith(key + '.original.'))[1], '{');
+  assert.deepEqual(JSON.parse(storage.get(key)), payload.entries);
+  const many = Array.from({ length: 32 }, (_, i) => ({
+    label: blocks.labels[i],
+    data: personal.encode(blocks.image(i)),
+  }));
+  storage.set(key, JSON.stringify(many));
+  tabs.get('effects').onclick();
+  $('moreTests').onclick();
+  const list = $('testList');
+  assert.equal(list.children.length, 32);
+  list.scrollTop = 310;
+  $('analysis').scrollTop = 110;
+  list.children[30].children[2].onclick();
+  $('editLabel').value = '한';
+  $('editTestForm').onsubmit(event);
+  assert.equal(JSON.parse(storage.get(key))[1].label, '한');
+  assert.equal(list.children.length, 32);
+  assert.equal(list.scrollTop, 310);
+  assert.equal($('analysis').scrollTop, 110);
   assert.equal(personal.count, 0);
   console.log('평가 정답 수정, 백업·복원, 중복 및 학습 기록 분리 확인');
 }

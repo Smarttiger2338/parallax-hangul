@@ -53,3 +53,52 @@ const empty = build(
 );
 for (const r of Object.values(empty.modes)) assert.equal(r.count, 0);
 console.log('Exclusion, conflict and withdrawal OK');
+
+// 같은 평가 그림은 스위치를 언제 껐든 동일하게 제외한다.
+async function checkEvaluationOrder() {
+  const { createEvaluation } = require('../scripts/models.cjs');
+  const { revision } = manifest.modes.binary;
+  const [entry] = JSON.parse(fs.readFileSync(path.join(dir, 'binary-' + revision + '.json')));
+  for (const early of [true, false]) {
+    const nodes = {};
+    const get = id => (nodes[id] ??= {});
+    const context = {
+      location: { protocol: 'https:' },
+      document: { getElementById: get, addEventListener() {} },
+      window: { dispatchEvent() {} },
+      createFeedback,
+      AbortSignal,
+      Event,
+      setInterval() {},
+      lessonCount: String,
+      fetch: async url => ({ ok: true, json: async () => (url.includes('index.json') ? manifest : [entry]) }),
+    };
+    const create = require('node:vm').runInNewContext(
+      fs.readFileSync('src/community.js', 'utf8') + '\ncreateCommunity;',
+      context,
+    );
+    const community = create({
+      tasks: { binary: { labels: labels.binary } },
+      custom: () => false,
+      changed() {},
+    });
+    const off = () => get('applyCommunity').onchange({ target: { checked: false } });
+    if (early) off();
+    community.select('binary');
+    await new Promise(setImmediate);
+    if (!early) off();
+    community.snapshot('binary', true);
+    await new Promise(setImmediate);
+    const { shared, enabled } = community.snapshot('binary');
+    assert.equal(enabled, false);
+    assert.equal(community.select('binary'), null);
+    assert.equal(shared.count, 1);
+    const personal = createFeedback('binary', labels.binary);
+    assert.equal(createEvaluation({ personal, shared }, [entry]).n, 0);
+  }
+  console.log('공동 학습 스위치 순서와 무관하게 평가 표본 제외');
+}
+checkEvaluationOrder().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

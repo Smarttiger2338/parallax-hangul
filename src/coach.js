@@ -34,6 +34,70 @@ function createCoach({ tasks, redraw, format, custom }) {
     get('lessonResult').hidden = true;
   }
 
+  function progressText(state) {
+    return state.job ? '학습 기록 복원 중 ' + state.job.done + ' / ' + state.job.entries.length : '';
+  }
+
+  function updateProgress(state) {
+    if (state === current) {
+      get('restoreProgress').textContent = progressText(state);
+      get('lessonTools').inert = !!state.job;
+      if (state.job) get('manageLessons').textContent = progressText(state);
+    }
+    if (get('analysis').open && state.job)
+      window.dispatchEvent(
+        new CustomEvent('lessonprogress', { detail: { kind: state.kind, text: progressText(state) } }),
+      );
+  }
+
+  // 복원 중에는 기존 모델을 보관하고, 마지막으로 요청한 작업이 끝나야 교체한다.
+  function rebuild(state, entries, action, message = '') {
+    state.job?.controller.abort();
+    state.job = null;
+    // 작은 목록은 모델을 워커에 복사하는 비용이 더 크다.
+    if (entries.length < 12) {
+      state.adapter.restore(entries);
+      return true;
+    }
+    const job = { entries, action, message, controller: new AbortController(), done: 0 };
+    state.job = job;
+    const progress = n => {
+      if (state.job !== job) return;
+      job.done = n;
+      updateProgress(state);
+    };
+    progress(0);
+    restoreFeedback(state.kind, tasks[state.kind], entries, progress, job.controller.signal)
+      .then(
+        adapter => {
+          if (state.job !== job) return;
+          state.adapter = adapter;
+          if (action === 'edit') save(state);
+        },
+        () => {
+          if (state.job !== job) return;
+          if (action === 'read') state.problem = 'corrupt';
+          job.message = '학습 기록을 복원하지 못했습니다. 기존 기록을 유지합니다.';
+        },
+      )
+      .finally(() => {
+        if (state.job !== job) return;
+        state.job = null;
+        updateProgress(state);
+        if (state === current && active) {
+          if (job.message) {
+            const result = state.pending ? warning() : job.message;
+            status(result);
+            get('backupMessage').textContent = result;
+          }
+          redraw();
+          if (get('lessons').open) showHistory();
+        }
+        window.dispatchEvent(new Event('lessonsync'));
+      });
+    return false;
+  }
+
   function stateFor(kind) {
     let state = cache.get(kind);
     if (!state) {
@@ -48,8 +112,15 @@ function createCoach({ tasks, redraw, format, custom }) {
     }
     if (state.retrain) {
       // 새 기본 모델이 준비된 뒤에만 보정값을 다시 계산한다.
-      state.adapter.restore(state.adapter.serialize());
+      const interrupted = state.interrupted;
+      state.interrupted = null;
       state.retrain = false;
+      rebuild(
+        state,
+        interrupted?.entries ?? state.adapter.serialize(),
+        interrupted?.action ?? 'train',
+        interrupted?.message,
+      );
     }
     return state;
   }
@@ -70,7 +141,7 @@ function createCoach({ tasks, redraw, format, custom }) {
         )
       )
         throw Error('format');
-      state.adapter.restore(entries);
+      rebuild(state, entries, 'read');
       state.problem = null;
       state.retrain = false;
     } catch {
@@ -78,25 +149,25 @@ function createCoach({ tasks, redraw, format, custom }) {
     }
   }
 
-  function save() {
-    const { adapter, key } = current;
-    current.pending = true;
-    if (['corrupt', 'conflict'].includes(current.problem)) return;
+  function save(state = current) {
+    const { adapter, key } = state;
+    state.pending = true;
+    if (['corrupt', 'conflict'].includes(state.problem)) return;
     try {
       const raw = localStorage.getItem(key);
-      if (current.problem === 'read' && raw === null) current.raw = null;
-      if (raw !== current.raw) {
-        current.problem = 'conflict';
+      if (state.problem === 'read' && raw === null) state.raw = null;
+      if (raw !== state.raw) {
+        state.problem = 'conflict';
         return;
       }
       const next = adapter.count ? JSON.stringify(adapter.serialize()) : null;
       if (next === null) localStorage.removeItem(key);
       else localStorage.setItem(key, next);
-      current.raw = next;
-      current.problem = null;
-      current.pending = false;
+      state.raw = next;
+      state.problem = null;
+      state.pending = false;
     } catch {
-      if (current.problem !== 'read') current.problem = 'write';
+      if (state.problem !== 'read') state.problem = 'write';
     }
   }
 
@@ -112,19 +183,23 @@ function createCoach({ tasks, redraw, format, custom }) {
 
   function controls() {
     const { adapter, kind, applied, problem } = current;
-    const enabled = !!rows && !isExample;
+    const enabled = !!rows && !isExample && !current.job;
+    get('manageLessons').disabled = !!current.job;
+    get('chooseLesson').disabled = !!current.job || !adapter.count;
+    apply.disabled = !!current.job;
     submit.disabled = !enabled;
     input.disabled = !enabled;
     input.placeholder = tasks[kind].example;
     get('manageLessons').textContent = '내 학습 기록 ' + lessonCount(adapter.count);
     apply.checked = applied;
     get('applyWrap').hidden = isExample || !adapter.count;
-    get('chooseLesson').disabled = !adapter.count;
+    updateProgress(current);
     get('chooseLesson').textContent = adapter.count
       ? '내 학습 기록에서 선택 · ' + lessonCount(adapter.count)
       : '공유할 글씨 없음';
     const hint = get('lessonHint');
-    if (problem) hint.textContent = warning();
+    if (current.job) hint.textContent = '복원이 끝나면 판정을 갱신합니다.';
+    else if (problem) hint.textContent = warning();
     else if (isExample) hint.textContent = '직접 쓴 글씨만 학습할 수 있습니다.';
     else hint.textContent = '내 학습 기록은 이 브라우저에만 저장됩니다.';
   }
@@ -137,7 +212,7 @@ function createCoach({ tasks, redraw, format, custom }) {
     isExample = !!example;
     rows = null;
     const shared = community.select(kind);
-    if (image) {
+    if (image && !current.job) {
       if (isExample) rows = tasks[kind].classify(image);
       else if (current.applied) rows = current.adapter.predict(image, shared);
       else rows = shared ? shared.predict(image) : tasks[kind].classify(image);
@@ -162,7 +237,7 @@ function createCoach({ tasks, redraw, format, custom }) {
   input.oninput = () => status();
   get('teachForm').onsubmit = ev => {
     ev.preventDefault();
-    if (!active || !rows || isExample) return;
+    if (!active || !rows || isExample || current.job) return;
     const label = input.value.trim().normalize('NFC'),
       task = tasks[current.kind];
     if (!task.labels.includes(label)) {
@@ -174,7 +249,22 @@ function createCoach({ tasks, redraw, format, custom }) {
     const { adapter } = current;
     previous = current.applied ? rows : null;
     get('lessonResult').hidden = !previous;
-    const replaced = adapter.teach(image, label);
+    const replaced = adapter.teach(image, label, records =>
+      rebuild(current, records, 'edit', '‘' + label + '’ 정답 수정 완료'),
+    );
+    if (current.job) {
+      status(progressText(current));
+      redraw();
+      return;
+    }
+    if (replaced === null) {
+      previous = null;
+      get('lessonResult').hidden = true;
+      if (current.pending && current.problem === 'write') save();
+      status(current.pending ? warning() : '같은 글씨와 정답이 이미 저장되어 있습니다.');
+      controls();
+      return;
+    }
     save();
     if (current.problem) status('저장되지 않았습니다. 내 학습 기록에서 백업하세요.');
     else if (!current.applied) status('정답 저장 완료 · 내 학습 기록 적용 꺼짐');
@@ -225,31 +315,43 @@ function createCoach({ tasks, redraw, format, custom }) {
     };
 
     function remove(remaining) {
-      current.adapter.restore(remaining);
+      if (!rebuild(current, remaining, 'edit', '학습 기록을 삭제했습니다.')) {
+        clearReport();
+        redraw();
+        return;
+      }
       save();
       clearReport();
       redraw();
       showHistory();
     }
-    for (let i = records.length - 1; i >= 0; i--) {
-      const { data, label } = records[i];
-      const row = document.createElement('div'),
-        canvas = lessonPreview(current.adapter.decode(data));
-      const name = document.createElement('b'),
-        button = document.createElement('button');
-      const share = document.createElement('button');
-      share.textContent = '공동 학습';
-      share.className = 'border shareLesson';
-      share.setAttribute('aria-label', label + ' 공동 학습에 기여');
-      share.onclick = () => community.share(current.kind, records[i], current.adapter);
-      name.textContent = label;
-      button.textContent = '삭제';
-      button.className = 'border';
-      button.setAttribute('aria-label', '내 학습 기록에서 ‘' + label + '’ 삭제');
-      button.onclick = () => remove(records.filter((_, j) => j !== i));
-      row.append(canvas, name, share, button);
-      list.append(row);
+    let end = records.length;
+    function renderNext() {
+      const start = Math.max(0, end - 48);
+      while (end > start) {
+        const i = --end;
+        const { data, label } = records[i];
+        const row = document.createElement('div'),
+          canvas = lessonPreview(current.adapter.decode(data));
+        const name = document.createElement('b'),
+          button = document.createElement('button');
+        const share = document.createElement('button');
+        share.textContent = '공동 학습';
+        share.className = 'border shareLesson';
+        share.setAttribute('aria-label', label + ' 공동 학습에 기여');
+        share.onclick = () => community.share(current.kind, records[i], current.adapter);
+        name.textContent = label;
+        button.textContent = '삭제';
+        button.className = 'border';
+        button.setAttribute('aria-label', '내 학습 기록에서 ‘' + label + '’ 삭제');
+        button.onclick = () => remove(records.filter((_, j) => j !== i));
+        row.append(canvas, name, share, button);
+        list.append(row);
+      }
+      get('moreLessons').hidden = !end;
     }
+    get('moreLessons').onclick = renderNext;
+    renderNext();
   }
   get('manageLessons').onclick = () => {
     get('backupMessage').textContent = '';
@@ -271,7 +373,8 @@ function createCoach({ tasks, redraw, format, custom }) {
   get('retrySave').onclick = () => {
     if (current.pending) save();
     else read(current);
-    if (!current.problem) get('backupMessage').textContent = '브라우저에 저장된 기록을 확인했습니다.';
+    if (!current.problem && !current.job)
+      get('backupMessage').textContent = '브라우저에 저장된 기록을 확인했습니다.';
     status();
     redraw();
     showHistory();
@@ -295,12 +398,17 @@ function createCoach({ tasks, redraw, format, custom }) {
     try {
       if (file.size > 12 * 1024 * 1024) throw Error('size');
       const contents = await file.text();
-      if (!get('lessons').open || state !== current) return;
+      if (!get('lessons').open || state !== current || state.job) return;
       const { kind, adapter } = state;
       const list = mergeLessons(contents, kind, adapter, tasks[kind].labels);
       const added = list.length - adapter.count;
       if (added) {
-        adapter.restore(list);
+        output.textContent = '';
+        if (!rebuild(state, list, 'edit', '내 학습 기록에 ' + lessonCount(added) + '를 추가했습니다.')) {
+          clearReport();
+          redraw();
+          return;
+        }
         save();
         clearReport();
         redraw();
@@ -320,8 +428,13 @@ function createCoach({ tasks, redraw, format, custom }) {
     if (ev.key !== null && !ev.key.startsWith(prefix)) return;
     for (const state of cache.values()) {
       if (ev.key && ev.key !== state.key) continue;
-      if (state.pending) state.problem = 'conflict';
-      else state.reload = true;
+      if (state.pending || state.job?.action === 'edit' || state.interrupted?.action === 'edit') {
+        state.problem = 'conflict';
+      } else {
+        state.job?.controller.abort();
+        state.job = state.interrupted = null;
+        state.reload = true;
+      }
       if (state === current && active) {
         previous = null;
         status();
@@ -347,10 +460,11 @@ function createCoach({ tasks, redraw, format, custom }) {
       };
     },
     evaluation(kind) {
-      const { adapter } = stateFor(kind);
+      const state = stateFor(kind);
       const { classify, labels, example, error } = tasks[kind];
       return {
-        personal: adapter,
+        personal: state.adapter,
+        restoring: progressText(state),
         classify,
         labels,
         example,
@@ -376,14 +490,23 @@ function createCoach({ tasks, redraw, format, custom }) {
     invalidate() {
       community.invalidate();
       for (const state of cache.values()) {
-        if (state.kind !== 'block') state.retrain = true;
+        if (state.kind === 'block') continue;
+        if (state.job) {
+          state.job.controller.abort();
+          state.interrupted = state.job;
+          state.job = null;
+        }
+        state.retrain = true;
       }
       previous = null;
       status();
       get('lessonResult').hidden = true;
     },
+    get restoring() {
+      return active && !!current?.job;
+    },
     get count() {
-      return active && current?.applied && !isExample ? current.adapter.count : 0;
+      return active && !current?.job && current?.applied && !isExample ? current.adapter.count : 0;
     },
   };
 }

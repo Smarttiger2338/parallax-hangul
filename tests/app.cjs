@@ -117,3 +117,49 @@ checkExports().catch(error => {
   console.error(error);
   process.exitCode = 1;
 });
+
+async function checkHistory() {
+  const { run, get, context } = page('?epoch=36&id=285&group=30#vol');
+  const stack = [];
+  context.URL = URL;
+  context.history = {
+    state: null,
+    replaceState(state, title, url) {
+      this.state = structuredClone(state);
+      context.location = new URL(url);
+    },
+    pushState(state, title, url) {
+      stack.push(this.state);
+      this.replaceState(state, title, url);
+    },
+  };
+  run(`
+    navigation=Promise.resolve();
+    view={};
+    draw=()=>{};
+    glyph=letterGlyph=285;
+    syncAddress(false,true);
+    select(35,336);
+  `);
+  assert.equal(context.location.searchParams.get('id'), '336');
+  run('flat=true;syncAddress(true);filterIndex=-2;glyph=222;flat=false;syncAddress(true);');
+  const target = stack.pop();
+  assert.equal(target.parallax.id, 336);
+  assert.equal(target.parallax.mode, 'map');
+  context.history.replaceState(target, '', target.url);
+  await run(`
+    train=async mode=>{flat=mode==='map';glyph=letterGlyph;view={};};
+    followAddress();
+    navigation;
+  `);
+  assert.equal(run('glyph'), 336);
+  assert.equal(get('letterFilter').value, '30');
+  assert.equal(run('flat'), true);
+  assert.equal(run('epoch'), 35);
+  assert.equal(context.location.href, target.url);
+  console.log('회차와 선택 표본, 필터와 단면 방문 기록 복원 확인');
+}
+checkHistory().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

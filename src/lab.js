@@ -17,9 +17,8 @@ function setupAnalysis() {
   }
   function go(j) {
     modal.close();
-    if (writing) chooseView('vol');
+    if (writing || flat) chooseView('vol');
     select(j, selected);
-    if (flat) chooseView('vol');
   }
   function showMistake() {
     const pos = ids.indexOf(selected);
@@ -256,10 +255,34 @@ function setupAnalysis() {
   const testKey = () => 'parallax.evaluation.v1.' + taskKind();
   let tests = [],
     evaluation,
-    storedTests;
+    storedTests,
+    damaged = false,
+    waiting = false;
   const message = text => {
     $('testMessage').textContent = text;
   };
+  function rawDownload(raw) {
+    download(new Blob([raw], { type: 'text/plain' }), taskKind() + '-evaluation-original.txt');
+  }
+  $('testRaw').onclick = () => rawDownload(storedTests);
+  $('testRetry').onclick = () => {
+    message('');
+    effects();
+  };
+  function confirmRecovery(next) {
+    const original = storedTests;
+    message('');
+    $('testRecoveryNote').textContent = next.length
+      ? '백업의 평가 기록 ' + lessonCount(next.length) + '로 교체합니다.'
+      : '손상된 평가 기록을 별도로 보관하고 빈 목록으로 시작합니다.';
+    $('testConfirm').hidden = false;
+    $('testConfirm').onclick = () => {
+      if (!damaged || storedTests !== original) return;
+      saveTests(next, '원본을 별도로 보관하고 평가 기록을 복구했습니다.', true);
+    };
+    $('testConfirm').focus();
+  }
+  $('testReset').onclick = () => confirmRecovery([]);
   $('testBackup').onclick = () => downloadRecords('evaluation', taskKind(), tests);
   $('testRestore').onclick = () => $('testFile').click();
   $('testFile').onchange = async ev => {
@@ -267,13 +290,19 @@ function setupAnalysis() {
     ev.target.value = '';
     if (!file) return;
     const kind = taskKind();
+    const original = storedTests;
+    $('testConfirm').hidden = true;
+    $('testRecoveryNote').textContent = '';
     try {
       if (file.size > 12 * 1024 * 1024) throw Error('size');
       const json = await file.text();
       if (!modal.open || panel !== 'effects' || kind !== taskKind() || $('testRestore').disabled) return;
+      if (original !== storedTests) return message('평가 기록이 바뀌었습니다. 백업을 다시 선택하세요.');
       const { personal, labels } = coach.evaluation(kind);
       const next = mergeRecords(json, 'evaluation', kind, personal, labels, tests);
       const added = next.length - tests.length;
+      if (damaged && !next.length) return message('평가 백업에 글씨가 없습니다.');
+      if (damaged) return confirmRecovery(next);
       if (!added) message('이미 평가 기록에 있는 글씨입니다.');
       else saveTests(next, '평가 기록에 ' + lessonCount(added) + '를 추가했습니다.');
     } catch (err) {
@@ -311,12 +340,17 @@ function setupAnalysis() {
     field.select();
   }
   $('testDraw').onclick = drawInput;
-  function saveTests(next, success) {
+  function saveTests(next, success, recover = false) {
+    if (damaged !== recover || !$('testRetry').hidden) return;
     try {
       if (localStorage.getItem(testKey()) !== storedTests) {
         message('다른 탭에서 기록이 바뀌었습니다. 목록을 확인하고 다시 시도하세요.');
         effects();
         return;
+      }
+      if (recover) {
+        const archive = testKey() + '.original.' + Date.now();
+        localStorage.setItem(archive, storedTests);
       }
       if (next.length) localStorage.setItem(testKey(), JSON.stringify(next));
       else localStorage.removeItem(testKey());
@@ -330,8 +364,9 @@ function setupAnalysis() {
   }
   $('addTest').onsubmit = e => {
     e.preventDefault();
-    if (!writing || !ink || sampleName) return;
+    if (!writing || !ink || sampleName || waiting || damaged) return;
     const models = coach.evaluation(taskKind());
+    if (models.restoring || (models.busy && !models.shared)) return effects();
     const label = $('testLabel').value.trim().normalize('NFC');
     const data = models.personal.encode(ink);
     if (!models.labels.includes(label)) $('testMessage').textContent = models.errorText;
@@ -342,37 +377,63 @@ function setupAnalysis() {
     else saveTests([...tests, { label, data }], '평가용으로 저장했습니다.');
   };
   function effects() {
+    const list = $('testList');
+    const shown = Math.max(24, list.children.length);
+    const offset = list.scrollTop;
+    const position = modal.scrollTop;
     $('testDraw').hidden = writing && !!ink && !sampleName;
     $('testDraw').textContent = writing ? '입력판으로 돌아가기' : '직접 그리기로 이동';
     const models = coach.evaluation(taskKind());
-    const { personal, shared, enabled, busy, error, example, labels } = models;
+    const { personal, shared, busy, error, example, labels } = models;
     $('addTest').hidden = !writing || !ink || !!sampleName;
     if (writing && ink && !sampleName) $('testImage').replaceChildren(lessonPreview(ink));
     $('testLabel').placeholder = '정답 · ' + example;
+    waiting = models.restoring || (busy && !shared ? '공동 학습 기록 확인 중' : '');
+    damaged = false;
+    $('testRetry').hidden = $('testRecovery').hidden = $('testArchive').hidden = true;
+    const old = storedTests;
+    storedTests = undefined;
     try {
       storedTests = localStorage.getItem(testKey());
       tests = storedTests === null ? [] : JSON.parse(storedTests);
       if (!Array.isArray(tests) || !tests.every(t => labels.includes(t.label))) throw Error();
       evaluation = createEvaluation(models, tests);
       tests = evaluation.records.map(({ data, label }) => ({ data, label }));
-      $('testRestore').disabled = false;
     } catch {
       tests = [];
       evaluation = createEvaluation(models, []);
-      $('testMessage').textContent = '이 브라우저의 평가 기록을 읽을 수 없습니다.';
+      damaged = typeof storedTests === 'string';
+      $('testRecovery').hidden = !damaged;
+      $('testRetry').hidden = damaged;
+      if (!damaged) message('브라우저의 저장 권한을 확인한 후 다시 시도하세요.');
       $('addTest').hidden = true;
-      $('testRestore').disabled = true;
     }
+    if (old !== storedTests || !damaged) {
+      $('testConfirm').hidden = true;
+      $('testConfirm').onclick = null;
+      $('testRecoveryNote').textContent = '';
+    }
+    $('testRestore').disabled = !$('testRetry').hidden;
+    if (!damaged && $('testRetry').hidden) {
+      const prefix = testKey() + '.original.';
+      const key = Object.keys(localStorage)
+        .filter(k => k.startsWith(prefix))
+        .sort()
+        .at(-1);
+      if (key) {
+        $('testArchive').hidden = false;
+        $('testArchive').onclick = () => {
+          try {
+            const raw = localStorage.getItem(key);
+            if (raw !== null) return rawDownload(raw);
+          } catch {}
+          message('보관한 원본을 읽지 못했습니다.');
+        };
+      }
+    }
+    if (waiting) $('addTest').hidden = true;
     const n = evaluation.n;
-    const common = shared
-      ? lessonCount(shared.count)
-      : busy
-        ? '확인 중'
-        : error
-          ? '연결 실패'
-          : enabled
-            ? '미연결'
-            : '꺼짐';
+    const common = shared ? lessonCount(shared.count) : busy ? '확인 중' : error ? '연결 실패' : '미연결';
     $('testSummary').textContent =
       '개인 ' +
       lessonCount(personal.count) +
@@ -386,7 +447,8 @@ function setupAnalysis() {
     $('testHint').textContent = n
       ? '같은 글씨의 정답률과 기본 대비 차이입니다. 적용 스위치와 관계없이 저장된 학습 자료를 비교합니다. 자료가 없는 조건은 —로 표시합니다.'
       : '직접 쓴 평가 글씨가 필요합니다. 학습 자료와 픽셀이 같은 그림은 제외합니다.';
-    $('testCount').textContent = '평가 기록 ' + lessonCount(tests.length);
+    if (damaged) $('testHint').textContent = '원본을 보관할 공간이 부족하면 기존 기록을 그대로 유지합니다.';
+    $('testCount').textContent = damaged ? '평가 기록 복구 필요' : '평가 기록 ' + lessonCount(tests.length);
     $('testBackup').disabled = !tests.length;
     $('testClear').hidden = !tests.length;
     $('testClear').textContent = '평가 기록 지우기';
@@ -394,11 +456,10 @@ function setupAnalysis() {
       $('testClear').textContent = '한 번 더 누르면 삭제';
       $('testClear').onclick = () => saveTests([], '이 모드의 평가 기록을 지웠습니다.');
     };
-    const list = $('testList');
     list.replaceChildren();
     let end = tests.length;
-    function more() {
-      const start = Math.max(0, end - 24);
+    function more(count) {
+      const start = Math.max(0, end - count);
       while (end > start) {
         const i = --end;
         const { x, label, excluded } = evaluation.records[i];
@@ -420,15 +481,24 @@ function setupAnalysis() {
       }
       $('moreTests').hidden = !end;
     }
-    $('moreTests').onclick = more;
-    more();
+    $('moreTests').onclick = () => more(24);
+    more(shown);
     scoreTests();
+    list.scrollTop = offset;
+    modal.scrollTop = position;
   }
 
   function scoreTests(sliding = false) {
     clearTimeout(timer);
-    const job = evaluation.score(at);
     const table = $('testTable');
+    if (waiting) {
+      table.setAttribute('aria-busy', 'true');
+      $('testProgress').textContent = waiting;
+      $('testSummary').textContent = '학습에 쓴 글씨를 확인하고 있습니다.';
+      $('testResults').replaceChildren();
+      return;
+    }
+    const job = evaluation.score(at);
     const n = evaluation.n;
     function calculate() {
       const start = performance.now();
@@ -483,6 +553,11 @@ function setupAnalysis() {
       refreshAnalysis();
   });
   window.addEventListener('communitysync', refreshAnalysis);
+  window.addEventListener('lessonsync', refreshAnalysis);
+  window.addEventListener('lessonprogress', ({ detail }) => {
+    if (modal.open && panel === 'effects' && detail.kind === taskKind())
+      $('testProgress').textContent = detail.text;
+  });
 
   function update() {
     clearTimeout(timer);
@@ -521,6 +596,8 @@ function setupAnalysis() {
   modal.onclose = () => {
     clearTimeout(timer);
     evaluation = null;
+    storedTests = undefined;
+    $('testConfirm').onclick = $('testArchive').onclick = null;
     $('editTestForm').onsubmit = null;
     $('moreTests').onclick = null;
     $('testList').replaceChildren();

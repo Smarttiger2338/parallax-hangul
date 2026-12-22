@@ -49,6 +49,18 @@ function test(kind, labels, fn, x, near, other, target) {
   assert.equal(replay.count, 1);
   assert.equal(name(replay.predict(x)[35].a), name(before[35].a));
   assert.throws(() => replay.teach(x, 'wrong'));
+  const next = name(control[35].a);
+  replay.teach(other, next);
+  const order = replay.serialize().map(r => r.data);
+  const model = replay.exportModel();
+  assert.equal(replay.teach(x, name(before[35].a)), null);
+  assert.deepEqual(replay.exportModel(), model);
+  assert.equal(replay.teach(x, target), true);
+  assert.deepEqual(
+    replay.serialize().map(r => r.data),
+    order,
+  );
+  assert.equal(replay.serialize()[0].label, target);
   replay.restore([]);
   assert.deepEqual(replay.predict(x), before);
 }

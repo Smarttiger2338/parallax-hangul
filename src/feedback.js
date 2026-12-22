@@ -1,10 +1,9 @@
 // 기본 모델은 고정하고 손글씨마다 출력 보정값만 학습한다.
-function createFeedback(kind, labels, classify) {
+function createFeedback(kind, labels, classify, centers = []) {
   const block = kind === 'block',
     levels = block ? 9 : 25,
     dimension = block ? 576 : 400;
   const splits = block ? [0, 19, 40, 68] : [0, labels.length];
-  const centers = [];
 
   function encode(image) {
     if (image.length !== dimension) throw Error('Invalid input size');
@@ -121,7 +120,7 @@ function createFeedback(kind, labels, classify) {
     return centers.map(({ data, label }) => ({ data, label }));
   }
 
-  function restore(records) {
+  function* restoreSteps(records) {
     const saved = centers.splice(0);
     try {
       // 예전 백업에 줄바꿈이나 패딩 차이가 있어도 같은 픽셀은 한 번만 학습한다.
@@ -132,6 +131,7 @@ function createFeedback(kind, labels, classify) {
         if (seen.has(data)) continue;
         seen.add(data);
         learn({ data, label: entry.label }, x);
+        yield centers.length;
       }
     } catch (e) {
       centers.splice(0, centers.length, ...saved);
@@ -139,12 +139,23 @@ function createFeedback(kind, labels, classify) {
     }
   }
 
-  function teach(image, label) {
+  function restore(records) {
+    const job = restoreSteps(records);
+    while (!job.next().done) {}
+  }
+
+  function teach(image, label, replace = restore) {
     const data = encode(image);
     const existing = centers.findIndex(c => c.data === data);
-    if (existing < 0) learn({ data, label });
-    else restore([...serialize().filter(r => r.data !== data), { data, label }]);
-    return existing >= 0;
+    if (existing < 0) {
+      learn({ data, label });
+      return false;
+    }
+    if (centers[existing].label === label) return null;
+    const records = serialize();
+    records[existing].label = label;
+    replace(records);
+    return true;
   }
   return {
     adjustment,
@@ -154,6 +165,7 @@ function createFeedback(kind, labels, classify) {
     predict,
     teach,
     restore,
+    restoreSteps,
     serialize,
     encode,
     decode,

@@ -1,3 +1,15 @@
+function blockLogits(layers, x) {
+  for (const { w, bias, n } of layers) {
+    const y = new Float64Array(bias);
+    for (let k = 0; k < x.length; k++) {
+      const v = x[k];
+      if (v > 0) for (let j = 0, u = k * n; j < n; j++) y[j] += v * w[u + j];
+    }
+    x = y;
+  }
+  return x;
+}
+
 // 바이트 순서는 tests/train_blocks.py의 체크포인트 저장 순서와 같아야 한다.
 function createBlockAtlas(blocks, weights) {
   const { size, labels, L, V, T, parts } = blocks;
@@ -32,14 +44,7 @@ function createBlockAtlas(blocks, weights) {
   }
 
   function predict(model, x, adapt) {
-    for (const { w, bias, n } of model.layers) {
-      const y = new Float64Array(bias);
-      for (let k = 0; k < x.length; k++) {
-        const v = x[k];
-        if (v > 0) for (let j = 0, u = k * n; j < n; j++) y[j] += v * w[u + j];
-      }
-      x = y;
-    }
+    x = blockLogits(model.layers, x);
     if (adapt) adapt(x);
 
     function top(start, end) {

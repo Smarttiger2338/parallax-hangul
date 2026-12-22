@@ -416,7 +416,7 @@
   font-size: 14px;
   margin: 10px 0;
 }
-#lessons > button.border {
+#lessonTools > button.border {
   margin-bottom: 8px;
 }
 @media (max-width: 520px) {
@@ -555,4 +555,27 @@
   .labHeader {
     position: static;
   }
+}
+
+#testRecovery,
+#restoreProgress:not(:empty) {
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--a);
+}
+#testRecovery p {
+  color: #ffd09b;
+}
+#testRecovery .testFiles button {
+  white-space: normal;
+  min-height: 44px;
+}
+#restoreProgress:not(:empty) {
+  position: sticky;
+  top: 0;
+  background: #111a26;
+}
+#lessonTools[inert] {
+  opacity: 0.55;
 }

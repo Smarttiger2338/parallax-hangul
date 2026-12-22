@@ -166,7 +166,8 @@ function createCommunity({ tasks, custom, changed, history }) {
     select,
     snapshot(kind, refresh = false) {
       const state = stateFor(kind);
-      if (refresh && enabled) sync(state);
+      // 평가 표본의 중복 검사는 손글씨 판정 스위치와 독립적이다.
+      if (refresh) sync(state);
       return {
         revision: state.revision || '',
         shared: state?.revision ? state.adapter : null,
