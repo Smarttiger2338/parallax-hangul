@@ -184,21 +184,28 @@ function renderAtlas(view, api) {
   }
   ctx.stroke();
   if (overview) active.sort((a, b) => a.kind - b.kind);
+  const scale = Math.min(zoom, 1.5);
+  const activeAlpha = detailed ? 0.82 : 0.5;
+  function pointRadius(kind, on) {
+    if (overview && !kind) return 0.8;
+    if (overview) return on ? 2 : 1.1;
+    if (kind) return on ? 3.5 : 1.75;
+    return detailed ? 2.1 : 1.28;
+  }
+
   for (const v of [...accent, ...active]) {
     const { i, j, p, kind } = v,
       [x, y, d] = p,
       on = j === epoch;
     const near = Math.max(0.34, 0.72 + 0.26 * d);
-    const size =
-      (overview ? (kind ? (on ? 2 : 1.1) : 0.8) : kind ? (on ? 3.5 : 1.75) : detailed ? 2.1 : 1.28) *
-      Math.min(zoom, 1.5);
     if (v.faint) {
       dot(x, y, 0.85, '#6dd3ef', 0.38 * near);
       continue;
     }
+    const size = pointRadius(kind, on) * scale;
     if ((!overview || on) && (kind || detailed || (on && i % K === glyph % K))) {
       const r = size * 5;
-      ctx.globalAlpha = (on ? (detailed ? 0.82 : 0.5) : 0.3) * near;
+      ctx.globalAlpha = (on ? activeAlpha : 0.3) * near;
       ctx.drawImage(halos[kind], x - r, y - r, 2 * r, 2 * r);
     }
     if (kind) ctx.globalCompositeOperation = 'source-over';

@@ -63,14 +63,10 @@ function createBlocks(jamo, raster) {
     const compound = 'ㅘㅙㅚㅝㅞㅟㅢ'.indexOf(v);
     if (compound >= 0 || 'ㅗㅛㅜㅠㅡ'.includes(v)) {
       const c = compound >= 0 ? 'ㅗㅗㅗㅜㅜㅜㅡ'[compound] : v;
-      const w =
-        compound < 0
-          ? 1
-          : 'ㅙㅞ'.includes(v)
-            ? 0.49 + 0.04 * j()
-            : 'ㅚㅟㅢ'.includes(v)
-              ? 0.83 + 0.05 * j()
-              : 0.62 + 0.043 * j();
+      let w = 1;
+      if ('ㅙㅞ'.includes(v)) w = 0.49 + 0.04 * j();
+      else if ('ㅚㅟㅢ'.includes(v)) w = 0.83 + 0.05 * j();
+      else if (compound >= 0) w = 0.62 + 0.043 * j();
       const h = base * (c === 'ㅡ' ? 0.76 + 0.04 * j() : 0.54 + 0.044 * j());
       const pad = 0.11 + 0.065 * j();
       fit(l, w * pad, 0.01, w * (1 - 2 * pad), h);

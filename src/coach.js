@@ -73,11 +73,10 @@ function createCoach({ tasks, redraw, format, custom }) {
     get('chooseLesson').textContent = adapter.count
       ? '공유할 글씨 선택 · ' + adapter.count + '개'
       : '공유할 학습 기록 없음';
-    get('lessonHint').textContent = isExample
-      ? '직접 쓴 글씨만 학습할 수 있습니다.'
-      : !saved
-        ? '저장 실패 · 현재 탭에서만 적용'
-        : '개인 기록은 이 브라우저에만 저장됩니다.';
+    const hint = get('lessonHint');
+    if (isExample) hint.textContent = '직접 쓴 글씨만 학습할 수 있습니다.';
+    else if (!saved) hint.textContent = '저장 실패 · 현재 탭에서만 적용';
+    else hint.textContent = '개인 기록은 이 브라우저에만 저장됩니다.';
   }
 
   function classify(kind, x, example, ready) {
@@ -218,12 +217,9 @@ function createCoach({ tasks, redraw, format, custom }) {
       output.textContent = added ? '학습 기록 ' + added + '개를 추가했습니다.' : '모두 저장된 글씨입니다.';
       if (!state.saved) output.textContent += ' 저장 공간이 부족해 현재 탭에서만 적용됩니다.';
     } catch (err) {
-      output.textContent =
-        err.message === 'mode'
-          ? '백업과 같은 모드를 선택한 뒤 불러오세요.'
-          : err.message === 'size'
-            ? '5MB 이하인 백업 파일을 선택하세요.'
-            : '올바른 Parallax 학습 백업을 선택하세요.';
+      if (err.message === 'mode') output.textContent = '백업과 같은 모드를 선택한 뒤 불러오세요.';
+      else if (err.message === 'size') output.textContent = '5MB 이하인 백업 파일을 선택하세요.';
+      else output.textContent = '올바른 Parallax 학습 백업을 선택하세요.';
     }
   };
   window.addEventListener('storage', ev => {

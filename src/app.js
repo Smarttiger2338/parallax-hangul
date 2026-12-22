@@ -47,7 +47,10 @@ let ink = null;
 let results = null;
 
 let config = { mode: 'base', rate: 0.075, seed: 42 };
-let filterIndex = location.hash === '#vowels' ? -3 : location.hash === '#consonants' ? -2 : -1;
+const groupNames = { '-1': 'all', '-2': 'consonants', '-3': 'vowels' };
+let filterIndex = -1;
+if (location.hash === '#vowels') filterIndex = -3;
+if (location.hash === '#consonants') filterIndex = -2;
 if (!blockMode) {
   filterIndex = param('group', -3, K - 1, filterIndex);
   if (['custom', 'same'].includes(params.get('order'))) config.mode = params.get('order');
@@ -305,11 +308,17 @@ const coach = createCoach({
   format: scoreText,
 });
 
+function taskKind() {
+  if (blockMode) return 'block';
+  return isMulticlass ? 'jamo' : 'binary';
+}
+
 function refreshInk() {
   ink = blockMode ? blocks.pixels(paths) : rasterInk(paths, isMulticlass ? 0.79 : 1.15);
   coach.visible(writing);
-  const kind = blockMode ? 'block' : isMulticlass ? 'jamo' : 'binary';
-  results = writing ? coach.classify(kind, ink, sampleName, blockMode || letterFrames.length === 36) : null;
+  results = writing
+    ? coach.classify(taskKind(), ink, sampleName, blockMode || letterFrames.length === 36)
+    : null;
   $('traceOpen').disabled = !results;
   $('trace').hidden = !ink || (writing && !tracking);
   $('vol').textContent = $('trace').hidden ? '3D 궤적' : '검증 3D';
@@ -356,6 +365,29 @@ $('scores').onclick = ev => {
   select(Math.max(0, Math.min(35, Math.round((35 * (ev.clientX - rect.left)) / rect.width))), glyph);
 };
 
+function selectedScores() {
+  if (writing) return results;
+  if (inAtlas()) return record.scores;
+  return frames.map(r => ({ a: r.a[glyph], b: r.b[glyph], diff: different(r, glyph) }));
+}
+
+function predictionStatus(row) {
+  if (!row) return '입력 대기';
+  return row.diff ? '불일치' : '일치';
+}
+
+function quickAnswer(p) {
+  if (p == null) return '—';
+  if (isMulticlass) return p.label + '  ' + scoreText(p.score);
+  return binaryLabel(p) + '  ' + scoreText(Math.max(p, 1 - p));
+}
+
+function historyColor(row) {
+  if (!row?.diff) return '#354153';
+  if (isMulticlass) return '#da9cef';
+  return row.a < 0.5 ? 'var(--a)' : 'var(--b)';
+}
+
 function draw() {
   if (!view) return;
   const rows = visibleFrames(),
@@ -375,26 +407,17 @@ function draw() {
   $('current').textContent = epoch + 1;
   $('scrub').value = epoch + 1;
   const hasInput = !writing || !!results;
-  const scores = writing
-    ? results
-    : inAtlas()
-      ? record.scores
-      : frames.map(r => ({ a: r.a[glyph], b: r.b[glyph], diff: different(r, glyph) }));
+  const scores = selectedScores();
   const current = scores?.[epoch];
   if (writing) {
     coach.report(epoch);
     for (const key of ['A', 'B']) {
       const p = current?.[key.toLowerCase()];
-      const answer = !current
-        ? '—'
-        : isMulticlass
-          ? p.label + '  ' + scoreText(p.score)
-          : binaryLabel(p) + '  ' + scoreText(Math.max(p, 1 - p));
-      $('quick' + key).textContent = key + '  ' + answer;
+      $('quick' + key).textContent = key + '  ' + quickAnswer(p);
     }
   }
   $('status').dataset.diff = !!current?.diff;
-  $('status').textContent = !current ? '입력 대기' : current.diff ? '불일치' : '일치';
+  $('status').textContent = predictionStatus(current);
   $('historyCount').textContent = (scores ? scores.filter(x => x.diff).length : '—') + ' / 36회';
   const list = choices();
   for (const [id, dir] of [
@@ -412,23 +435,16 @@ function draw() {
     const b = historyButtons[j],
       r = scores?.[j];
     b.disabled = !hasInput;
-    b.style.setProperty(
-      '--color',
-      !r?.diff ? '#354153' : isMulticlass ? '#da9cef' : r.a < 0.5 ? 'var(--a)' : 'var(--b)',
-    );
-    b.title = j + 1 + '회 · ' + (!r ? '입력 대기' : r.diff ? '불일치' : '일치');
+    b.style.setProperty('--color', historyColor(r));
+    b.title = j + 1 + '회 · ' + predictionStatus(r);
     if (r && isMulticlass) b.title += ' · A ' + r.a.label + ' / B ' + r.b.label;
     b.setAttribute('aria-label', b.title);
     b.classList.toggle('active', epoch === j);
     bars[j].classList.toggle('active', epoch === j);
   });
   $('cursor').setAttribute('d', 'M' + (1000 * epoch) / 35 + ' 0v100');
-  $('peak').textContent =
-    writing && isMulticlass
-      ? 'A 실선 · B 점선'
-      : writing
-        ? 'A 실선 · B 점선 · 기준 50%'
-        : '최대 ' + Math.max(...rows.map(r => r.diff.length)) + '개';
+  if (writing) $('peak').textContent = isMulticlass ? 'A 실선 · B 점선' : 'A 실선 · B 점선 · 기준 50%';
+  else $('peak').textContent = '최대 ' + Math.max(...rows.map(r => r.diff.length)) + '개';
   $('export').disabled = !hasInput;
   $('share').disabled = false;
   showGlyph(glyph);
@@ -482,7 +498,8 @@ function play() {
 }
 $('play').onclick = () => (playing ? stop() : play());
 $('speed').onclick = () => {
-  speed = speed === 1 ? 2 : speed === 2 ? 4 : speed === 4 ? 0.5 : 1;
+  const speeds = [1, 2, 4, 0.5];
+  speed = speeds[(speeds.indexOf(speed) + 1) % speeds.length];
   $('speed').textContent = speed + '×';
   if (playing) {
     stop();
@@ -497,6 +514,56 @@ function currentView() {
   return flat ? 'map' : 'vol';
 }
 
+function updateSceneLabels(title) {
+  const space = $('space');
+  const hint = $('hint');
+  if (tracking) {
+    space.setAttribute('aria-label', title + ' 입체 획과 두 모델의 회차별 1위 예측 점수');
+    hint.textContent = '드래그로 회전 · 스크롤로 확대 · 점으로 회차 선택';
+  } else if (blockMode) {
+    space.setAttribute(
+      'aria-label',
+      flat ? '완성형 한글의 초성, 중성, 받침별 판정' : '완성형 한글의 학습 회차별 3D 궤적',
+    );
+    hint.textContent = flat
+      ? '검증 글자 선택 · 초성과 중성으로 좁혀 보기'
+      : '드래그로 회전 · 둘레의 글자 또는 점 선택';
+  } else if (inAtlas()) {
+    space.setAttribute(
+      'aria-label',
+      flat
+        ? '자모별 검증 그림과 두 모델의 판정'
+        : '원 둘레는 자모, 높이는 학습 회차, 반지름은 두 모델의 기준 자모 평균 점수',
+    );
+    hint.textContent = flat ? '점 선택 · 자모별 판정 확인' : '드래그로 회전 · 자모 선택 · 점 선택';
+  } else {
+    space.setAttribute('aria-label', 'ㅁ · ㅇ 실험의 두 모델 판정 비교');
+    hint.textContent = flat ? '점 선택 · 해당 글자의 판정 확인' : '드래그로 회전 · 스크롤로 확대 · 점 선택';
+  }
+}
+
+const prompts = {
+  block: ['한 글자를 쓰세요', '가부터 힣까지 · 11,172자'],
+  jamo: ['자음이나 모음 하나를 쓰세요', '자음 30종 · 모음 21종'],
+  binary: ['ㅁ 또는 ㅇ을 쓰세요', '모델 A와 B의 ㅇ 점수 비교'],
+};
+
+function updateChartLabels() {
+  const scoreTitle = isMulticlass ? '회차별 1위 글자 점수' : '회차별 ㅇ 점수';
+  $('scores').setAttribute('aria-label', scoreTitle + ', A 실선과 B 점선');
+  $('chartTitle').textContent = writing ? scoreTitle : '회차별 불일치 수';
+  $('sampleTitle').textContent = writing ? '내 손글씨' : '선택한 글자';
+  $('bars').hidden = writing;
+  $('scores').toggleAttribute('hidden', !writing);
+  if (writing) {
+    $('csv').textContent = '손글씨 36회 판정 저장 · CSV';
+    $('png').textContent = tracking ? '손글씨 3D 저장 · PNG' : '손글씨 판정 저장 · PNG';
+  } else {
+    $('csv').textContent = inAtlas() ? '선택 범위 판정 기록 저장 · CSV' : '전체 판정 기록 저장 · CSV';
+    $('png').textContent = '현재 시각화 저장 · PNG';
+  }
+}
+
 function setView(mode) {
   stop();
   if (mode === 'trace' && !ink) mode = 'write';
@@ -508,23 +575,12 @@ function setView(mode) {
   document.querySelector('main').classList.toggle('blocks', blockMode);
   document.querySelector('main').classList.toggle('multiclass', isMulticlass);
   $('recognizer').hidden = false;
-  glyph = blockMode ? blockGlyph : isMulticlass ? (letterGlyph ?? 0) : binaryGlyph;
+  if (blockMode) glyph = blockGlyph;
+  else glyph = isMulticlass ? (letterGlyph ?? 0) : binaryGlyph;
   document.querySelector('main').classList.toggle('atlas', inAtlas());
   $('letterControls').hidden = blockMode || !inAtlas();
   $('blockControls').hidden = !blockMode || writing;
   $('correctCounts').hidden = $('atlasLegend').hidden = !inAtlas();
-  $('space').setAttribute(
-    'aria-label',
-    blockMode
-      ? flat
-        ? '완성형 한글의 초성, 중성, 받침별 판정'
-        : '완성형 한글의 학습 회차별 3D 궤적'
-      : inAtlas()
-        ? flat
-          ? '자모별 검증 그림과 두 모델의 판정'
-          : '원 둘레는 자모, 높이는 학습 회차, 반지름은 두 모델의 기준 자모 평균 점수'
-        : 'ㅁ · ㅇ 실험의 두 모델 판정 비교',
-  );
   $('syllables').setAttribute('aria-pressed', blockMode);
   $('allLetters').setAttribute('aria-pressed', isMulticlass && !blockMode);
   $('pick').textContent = blockMode ? '완성형 예시' : '자모 예시';
@@ -533,71 +589,29 @@ function setView(mode) {
   $('settings').disabled = blockMode;
   $('twoLetters').setAttribute('aria-pressed', !isMulticlass);
   $('pick').hidden = !isMulticlass;
-  $('prompt').querySelector('b').textContent = blockMode
-    ? '한 글자를 쓰세요'
-    : isMulticlass
-      ? '자음이나 모음 하나를 쓰세요'
-      : 'ㅁ 또는 ㅇ을 쓰세요';
-  $('prompt').querySelector('span').textContent = blockMode
-    ? '가부터 힣까지 · 11,172자'
-    : isMulticlass
-      ? '자음 30종 · 모음 21종'
-      : '모델 A와 B의 ㅇ 점수 비교';
-  $('scores').setAttribute(
-    'aria-label',
-    isMulticlass ? '회차별 1위 글자 점수, A 실선과 B 점선' : '회차별 ㅇ 점수, A 실선과 B 점선',
-  );
+  const [prompt, detail] = prompts[taskKind()];
+  $('prompt').querySelector('b').textContent = prompt;
+  $('prompt').querySelector('span').textContent = detail;
   refreshInk();
   document.querySelector('main').classList.toggle('drawing', writing && !tracking);
   $('studio').hidden = !writing || tracking;
   for (const v of ['map', 'vol', 'write', 'trace']) $(v).setAttribute('aria-pressed', mode === v);
-  $('hint').textContent = flat
-    ? '점 선택 · 해당 글자의 판정 확인'
-    : '드래그로 회전 · 스크롤로 확대 · 점 선택';
   document.querySelector('.tools').hidden = flat || (writing && !tracking);
   const title = sampleName ? '예시 글자 · ' + sampleName : '내 손글씨';
   $('traceTitle').textContent = title;
   scene.view(flat, inAtlas() ? view : null, tracking && results ? inkTrace(paths, results, title) : null);
   scene.spin(rotating && (!writing || tracking));
-  if (inAtlas())
-    $('hint').textContent = flat ? '점 선택 · 자모별 판정 확인' : '드래그로 회전 · 자모 선택 · 점 선택';
-  if (blockMode)
-    $('hint').textContent = flat
-      ? '검증 글자 선택 · 초성과 중성으로 좁혀 보기'
-      : '드래그로 회전 · 둘레의 글자 또는 점 선택';
-  if (tracking) {
-    $('space').setAttribute('aria-label', title + ' 입체 획과 두 모델의 회차별 1위 예측 점수');
-    $('hint').textContent = '드래그로 회전 · 스크롤로 확대 · 점으로 회차 선택';
-  }
-  $('sampleTitle').textContent = writing ? '내 손글씨' : '선택한 글자';
-  $('bars').hidden = writing;
-  $('scores').toggleAttribute('hidden', !writing);
-  $('chartTitle').textContent =
-    writing && isMulticlass ? '회차별 1위 글자 점수' : writing ? '회차별 ㅇ 점수' : '회차별 불일치 수';
-  $('csv').textContent = inAtlas()
-    ? '선택 범위 판정 기록 저장 · CSV'
-    : writing
-      ? '손글씨 36회 판정 저장 · CSV'
-      : '전체 판정 기록 저장 · CSV';
-  $('png').textContent = tracking
-    ? '손글씨 3D 저장 · PNG'
-    : writing
-      ? '손글씨 판정 저장 · PNG'
-      : '현재 시각화 저장 · PNG';
+  updateSceneLabels(title);
+  updateChartLabels();
   updateBars();
   draw();
 }
 
 function modeLabel() {
-  return (
-    (config.mode === 'same'
-      ? '같은 학습 순서'
-      : config.mode === 'custom'
-        ? 'B 시드 ' + config.seed
-        : '다른 학습 순서') +
-    ' · 학습률 ' +
-    config.rate
-  );
+  let order = '다른 학습 순서';
+  if (config.mode === 'same') order = '같은 학습 순서';
+  if (config.mode === 'custom') order = 'B 시드 ' + config.seed;
+  return order + ' · 학습률 ' + config.rate;
 }
 
 function busy(message) {
@@ -642,7 +656,8 @@ async function switchTask(all, syllables = false) {
   blockMode = syllables;
   isMulticlass = all;
   record = null;
-  epoch = blockMode ? blockEpoch : isMulticlass ? letterEpoch : binaryEpoch;
+  if (blockMode) epoch = blockEpoch;
+  else epoch = isMulticlass ? letterEpoch : binaryEpoch;
   if (blockMode) view = blockView;
   else view = atlas?.subset(filterIndex);
   if (sampleName) showSample(null);
@@ -826,9 +841,7 @@ $('csv').onclick = () => {
     });
     download(
       new Blob(['\ufeff' + data.join('\r\n')], { type: 'text/csv;charset=utf-8' }),
-      'atlas-' +
-        (view.c === -1 ? 'all' : view.c === -2 ? 'consonants' : view.c === -3 ? 'vowels' : ls[view.c]) +
-        '.csv',
+      'atlas-' + (groupNames[view.c] ?? ls[view.c]) + '.csv',
     );
     return;
   }
@@ -922,15 +935,9 @@ async function train() {
 function experimentURL() {
   const u = new URL(location.href);
   u.search = '';
-  u.hash = blockMode
-    ? writing
-      ? 'write-block'
-      : 'syllables'
-    : isMulticlass
-      ? writing
-        ? 'draw'
-        : 'vol'
-      : 'binary';
+  if (blockMode) u.hash = writing ? 'write-block' : 'syllables';
+  else if (isMulticlass) u.hash = writing ? 'draw' : 'vol';
+  else u.hash = 'binary';
   const q = u.searchParams;
   q.set('epoch', epoch + 1);
   if (writing) q.set('view', 'draw');
@@ -1001,13 +1008,9 @@ async function start() {
     view = blockView;
   }
   const mode = params.get('view');
-  setView(
-    mode === 'draw' || ['#draw', '#write-block'].includes(location.hash)
-      ? 'write'
-      : mode === 'map' || location.hash === '#map'
-        ? 'map'
-        : 'vol',
-  );
+  if (mode === 'draw' || ['#draw', '#write-block'].includes(location.hash)) setView('write');
+  else if (mode === 'map' || location.hash === '#map') setView('map');
+  else setView('vol');
   if (!blockMode) train();
 }
 start();
