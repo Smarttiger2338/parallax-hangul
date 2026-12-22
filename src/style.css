@@ -488,3 +488,37 @@ dialog .tip{background:#112d32;color:#c3ede9;padding:12px 15px;border-radius:10p
 #lessons .row button.border{flex:1;color:#aaf2e9}
 #lessons .backupNote{font-size:12px;color:#a4b5c8}
 #backupMessage:not(:empty){margin-bottom:12px;color:var(--a)}
+
+/* Community learning */
+#communityButton{width:100%;margin-top:10px;min-height:32px;background:#143135;color:var(--a);font-size:12px}
+#communityButton:hover{background:#1a4749}
+.communityLine{margin-top:20px;color:var(--a)}
+dialog .inlineCheck{display:flex;align-items:center;gap:10px;cursor:pointer;line-height:1.55;word-break:keep-all}
+.inlineCheck input{width:17px;height:17px;flex:none;margin:0}
+dialog .fine{font-size:12px;color:#a6baca}
+#shareSample{display:flex;align-items:center;justify-content:center;gap:20px;background:#0b111c;border-radius:12px;margin-top:20px;padding:18px;font-size:18px}
+#shareSample canvas{width:88px;height:88px;image-rendering:pixelated}
+#shareInvalid{color:#ffb39d}
+#sharedSamples{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:6px;max-height:196px;overflow-y:auto}
+#sharedSamples a{display:grid;justify-items:center;gap:4px;background:#080e17;border-radius:9px;text-decoration:none;padding:8px}
+#sharedSamples canvas{width:46px;height:46px;image-rendering:pixelated}
+#lessonList>div{gap:9px}
+#lessonList .shareLesson{color:var(--a)}
+#lessonList button+button{margin-left:0}
+@media(max-width:400px){
+  #lessons{padding:17px}
+  #lessonList canvas{width:42px;height:42px}
+  #lessonList button{padding-inline:7px}
+}
+@media(min-width:1051px){
+  .tracking .stage{min-height:603px}
+  .drawing .stage{min-height:536px}
+}
+@media(max-width:1050px){
+  #communityButton{grid-column:1;grid-row:3;margin:0;min-height:30px}
+  #coach #lessonHint{display:none}
+  #coach #applyWrap{grid-column:2;grid-row:4;margin:0}
+  #coach [role=status]{grid-row:1/4}
+  #coach:not(:has(#lessonResult:not([hidden]),#lessonMessage:not([hidden]))) #lessonHint{display:block}
+  #coach:not(:has(#lessonResult:not([hidden]),#lessonMessage:not([hidden]))) #applyWrap{grid-row:3}
+}

@@ -1,10 +1,15 @@
 // Interface for teaching from the editor or the handwriting scene.
 // Each task owns its own normalized inputs, labels and derived coefficients.
-function createCoach({tasks,redraw,format}){
+function createCoach({tasks,redraw,format,custom}){
   const get=id=>document.getElementById(id);
   const input=get('truth'),submit=get('teachNow'),apply=get('applyFeedback');
   const cache=new Map(),prefix='parallax.personal.v1.';
   let current=null,active=false,isExample=false,image=null,rows=null,previous=null;
+  const community=createCommunity({tasks,custom,history:()=>get('manageLessons').click(),
+    changed:()=>{
+      previous=null;get('lessonResult').hidden=true;
+      if(active&&current)redraw();
+    }});
   function status(message=''){
     get('lessonMessage').textContent=message;
     get('lessonMessage').hidden=!message;
@@ -42,9 +47,11 @@ function createCoach({tasks,redraw,format}){
     get('manageLessons').textContent='학습 기록 '+adapter.count;
     apply.checked=applied;
     get('applyWrap').hidden=!adapter.count;
+    get('chooseLesson').disabled=!adapter.count;
+    get('chooseLesson').textContent=adapter.count?'공유할 글씨 선택 · '+adapter.count+'개':'먼저 내 글씨를 학습시켜 주세요';
     get('lessonHint').textContent=isExample?'내 글씨로 돌아가서 직접 쓴 글자를 학습시켜 보세요.':
       !saved?'브라우저 저장 실패 · 이 탭에서만 적용돼요.':
-      '학습한 그림과 정답은 이 브라우저에 저장돼요.';
+      '내 기록은 이 기기에 저장돼요. 공유는 선택할 수 있어요.';
   }
   function classify(kind,x,example,ready){
     active=true;
@@ -52,8 +59,11 @@ function createCoach({tasks,redraw,format}){
       clearReport();current=cache.get(kind)||load(kind);
     }
     image=x;isExample=!!example;rows=null;
+    const shared=ready?community.select(kind):null;
     if(image&&ready){
-      rows=current.applied&&!isExample?current.adapter.predict(image):tasks[kind].classify(image);
+      if(isExample)rows=tasks[kind].classify(image);
+      else if(current.applied)rows=current.adapter.predict(image,shared);
+      else rows=shared?shared.predict(image):tasks[kind].classify(image);
     }
     controls();
     return rows;
@@ -83,7 +93,7 @@ function createCoach({tasks,redraw,format}){
     const replaced=adapter.teach(image,label);
     current.applied=true;
     save();
-    status('‘'+label+'’ '+(replaced?'정답 갱신':'학습 완료'));
+    status('‘'+label+'’ '+(replaced?'내 정답 갱신':'개인 학습 완료'));
     redraw();
   };
   apply.onchange=()=>{
@@ -107,18 +117,17 @@ function createCoach({tasks,redraw,format}){
     }
     for(let i=records.length-1;i>=0;i--){
       const {data,label}=records[i];
-      const row=document.createElement('div'),canvas=document.createElement('canvas');
+      const row=document.createElement('div'),canvas=lessonPreview(current.adapter.decode(data));
       const name=document.createElement('b'),button=document.createElement('button');
-      const pixels=current.adapter.decode(data),n=Math.sqrt(pixels.length);
-      canvas.width=canvas.height=n;
-      const ctx=canvas.getContext('2d');
-      ctx.fillStyle='#ecffff';
-      pixels.forEach((v,k)=>{ctx.globalAlpha=v;ctx.fillRect(k%n,k/n|0,1,1)});
+      const share=document.createElement('button');
+      share.textContent='공동 학습';share.className='border shareLesson';
+      share.setAttribute('aria-label',label+' 공동 학습에 기여');
+      share.onclick=()=>community.share(current.kind,records[i],current.adapter);
       name.textContent=label;
       button.textContent='삭제';button.className='border';
       button.setAttribute('aria-label',label+' 학습 기록 삭제');
       button.onclick=()=>remove(records.filter((_,j)=>j!==i));
-      row.append(canvas,name,button);list.append(row);
+      row.append(canvas,name,share,button);list.append(row);
     }
   }
   get('manageLessons').onclick=()=>{
@@ -168,8 +177,8 @@ function createCoach({tasks,redraw,format}){
   });
   return {
     classify,report,clearReport,
-    visible(flag){get('coach').hidden=!flag;active=flag},
-    invalidate(){cache.clear();current=null;clearReport()},
+    visible(flag){get('coach').hidden=!flag;active=flag;if(!flag)community.hide()},
+    invalidate(){community.invalidate();cache.clear();current=null;clearReport()},
     get count(){return active&&current?.applied&&!isExample?current.adapter.count:0}
   };
 }

@@ -192,6 +192,7 @@ const coach=createCoach({
     binary:{name:'ㅁ · ㅇ 실험',example:'ㅁ / ㅇ',error:'ㅁ 또는 ㅇ을 입력하세요.',labels:['ㅁ','ㅇ'],
       classify:(x,adjust)=>lab.classify(frames,x,adjust)}
   },
+  custom:()=>config.mode!=='base'||config.rate!==.075,
   redraw:()=>setView(tracking?'trace':'write'),format:scoreText
 });
 function refreshInk(){

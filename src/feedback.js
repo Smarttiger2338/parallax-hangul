@@ -25,8 +25,8 @@ function createFeedback(kind,labels,classify){
     }
     return Math.exp(-8*distance/Math.max(mass,1e-8));
   }
-  function adjustment(x){
-    const basis=centers.map(c=>similarity(x,c.x));
+  function adjustment(x,scale=1){
+    const basis=centers.map(c=>scale*similarity(x,c.x));
     return slot=>logits=>{
       for(let i=0;i<centers.length;i++){
         const w=centers[i].weights[slot],activation=basis[i];
@@ -57,8 +57,35 @@ function createFeedback(kind,labels,classify){
     });
     centers.push({data,label,x,weights});
   }
-  function predict(x){
-    return classify(x,centers.length?adjustment(x):undefined);
+  // Keep local answers authoritative around previously taught handwriting.
+  function predict(x,shared){
+    if(!shared||!shared.count)return classify(x,centers.length?adjustment(x):undefined);
+    if(!centers.length)return shared.predict(x);
+    const personal=adjustment(x);
+    const mix=1-centers.reduce((peak,c)=>Math.max(peak,similarity(x,c.x)),0);
+    const common=shared.adjustment(x,mix);
+    return classify(x,slot=>logits=>{common(slot)(logits);personal(slot)(logits)});
+  }
+  // The public adapter is trained once on Pages. Transport 72 sets of
+  // float32 coefficients per center, in checkpoint order (A then B).
+  function exportModel(){
+    return centers.map(({data,label,weights})=>{
+      const floats=new Float32Array(weights.length*splits.at(-1));
+      weights.forEach((w,i)=>floats.set(w,i*w.length));
+      return {data,label,coeff:btoa(String.fromCharCode(...new Uint8Array(floats.buffer)))};
+    });
+  }
+  function importModel(records){
+    const size=splits.at(-1);
+    const next=records.map(({data,label,coeff})=>{
+      if(!labels.includes(label)||typeof coeff!=='string'||coeff.length>27000)throw Error('Invalid model');
+      const bytes=Uint8Array.from(atob(coeff),c=>c.charCodeAt(0));
+      const f=new Float32Array(bytes.buffer);
+      if(f.length!==72*size||!f.every(v=>Math.abs(v)<=33))throw Error('Invalid coefficients');
+      const weights=Array.from({length:72},(_,i)=>f.subarray(i*size,(i+1)*size));
+      return {data,label,x:decode(data),weights};
+    });
+    centers.splice(0,centers.length,...next);
   }
   function serialize(){
     return centers.map(({data,label})=>({data,label}));
@@ -75,7 +102,7 @@ function createFeedback(kind,labels,classify){
     else restore([...serialize().filter(r=>r.data!==data),{data,label}]);
     return existing>=0;
   }
-  return {predict,teach,restore,serialize,decode,get count(){return centers.length}};
+  return {adjustment,exportModel,importModel,predict,teach,restore,serialize,decode,get count(){return centers.length}};
 }
 
 // Accept data only for this task. Validate the complete file before any
