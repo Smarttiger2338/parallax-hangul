@@ -55,9 +55,9 @@ async function downloadWeights(url, size, signal, progress) {
   return packed[1];
 }
 
-async function loadCheckpoints(signal, progress) {
+async function loadCheckpoints(signal, progress, source = document.querySelector('script[data-weights]')) {
   if (!window.DecompressionStream) throw Error('decompression');
-  const { weights, bytes } = document.querySelector('script[data-weights]').dataset;
+  const { weights, bytes } = source.dataset;
   const packed =
     location.protocol === 'file:'
       ? await localWeights(weights, signal)

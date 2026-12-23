@@ -429,6 +429,7 @@
           <b id="heatNote"></b><button id="returnSource" class="border"></button>
         </div>
         <button id="heatDraw" class="action border">직접 그리기</button>
+        <button id="compareDrawing" class="action border" hidden>이 글씨로 합성·실제·혼합 모델 비교</button>
         <div id="heatBody">
           <div class="labGrid" id="heatMaps">
             <div>
@@ -560,37 +561,98 @@
         </div>
         <div id="field">
           <h3>사람이 쓴 글씨를 얼마나 맞힐까?</h3>
-          <div id="seri" class="studyBox">
-            <div class="labLine">
-              <b>SERI95 · 36회차 고정</b>
-              <select id="seriGroup" aria-label="실제 손글씨 검증 범위">
-                <option value="all">전체</option>
-                <option value="open">받침 없음</option>
-                <option value="closed">받침 있음</option>
-              </select>
-            </div>
-            <div id="seriResults" class="studyGrid" role="status"></div>
-            <p id="seriNote"></p>
-            <details>
-              <summary>합성 글씨와 차이가 큰 이유</summary>
+          <div id="seri">
+            <div class="studyBox">
+              <div class="labLine">
+                <b>학습 자료별 정답률</b>
+                <select id="seriGroup" aria-label="실제 손글씨 검증 범위">
+                  <optgroup label="실제 손글씨 · SERI95">
+                    <option value="all">실제 · 전체</option>
+                    <option value="open">실제 · 받침 없음</option>
+                    <option value="closed">실제 · 받침 있음</option>
+                  </optgroup>
+                  <optgroup label="합성 검증 그림">
+                    <option value="synthetic">합성 · 전체</option>
+                    <option value="seen">합성 · SERI95에 있는 글자</option>
+                    <option value="other">합성 · 그 밖의 글자</option>
+                  </optgroup>
+                </select>
+              </div>
+              <table class="corpusTable" id="seriResults">
+                <caption id="seriScope"></caption>
+                <thead>
+                  <tr>
+                    <th scope="col">학습 자료</th>
+                    <th scope="col">모델 A</th>
+                    <th scope="col">모델 B</th>
+                  </tr>
+                </thead>
+                <tbody id="seriRows"></tbody>
+              </table>
+              <p id="seriNote" role="status"></p>
+              <div class="labLine">
+                <b>36회 학습 과정</b>
+                <select id="corpusMetric" aria-label="학습 곡선 지표">
+                  <option value="0">A 정답률</option>
+                  <option value="1">B 정답률</option>
+                  <option value="2">A·B 불일치율</option>
+                </select>
+              </div>
+              <canvas
+                id="corpusChart"
+                width="1040"
+                height="300"
+                aria-label="학습 자료별 36회 변화. 위 분석 회차를 움직여 수치를 확인하세요."
+              ></canvas>
+              <div id="corpusKey"></div>
               <p>
-                학습에 쓴 생성기로 만든 별도 검증 그림에서는 A가 98.84%, B가 98.63%를 맞혔습니다. 손으로 쓴
-                글씨는 획의 연결과 배치가 다르고, 스캔한 그림을 입력으로 바꾸는 방식도 결과에 영향을 줄 수
-                있습니다.
+                그래프를 누르거나 분석 회차를 움직여 보세요. 점수 차이는 합성 전용 모델을 기준으로 표시합니다.
               </p>
-              <p>
-                기본 모델 block-v2로
-                <a href="https://github.com/callee2006/HangulDB" target="_blank" rel="noopener noreferrer"
-                  >HangulDB</a
-                >의 SERI95 검증 자료 520자, 51,785장을 판정했습니다. 원본 정답에 오류가 있을 수 있습니다.
+              <details>
+                <summary>학습과 검증 조건</summary>
+                <p>
+                  같은 구조와 초기값에서 A와 B의 학습 순서만 다르게 설정했습니다. 합성은 523,488장, 실제는
+                  465,675장, 혼합은 두 자료를 합친 989,163장을 매 회차 학습했습니다. 같은 회차에서도 학습량이
+                  다릅니다.
+                </p>
+                <p>
+                  세 조건 모두 11,172자 중 한 글자를 고릅니다.
+                  <a href="https://github.com/callee2006/HangulDB" target="_blank" rel="noopener noreferrer"
+                    >SERI95</a
+                  >는 520자만 포함합니다. 학습에 쓰지 않은 실제 스캔 51,785장과 합성 그림 11,172장을 구분해
+                  측정했습니다. 스캔과 직접 그린 글씨는 입력 방식이 다르고 원본 정답에 오류가 있을 수
+                  있습니다.
+                </p>
                 <a
                   href="https://github.com/Smarttiger2338/parallax-hangul/blob/main/docs/experiments.md#seri95"
                   target="_blank"
                   rel="noopener noreferrer"
                   >측정 방법</a
                 >
+              </details>
+              <button id="corpusCSV" class="action border">검증 결과 36회 저장 · CSV</button>
+            </div>
+            <div class="studyBox" id="corpusSample">
+              <div class="labLine">
+                <div id="corpusImage"></div>
+                <b id="corpusName"></b><button class="border" id="corpusDraw">직접 그리기</button>
+              </div>
+              <p>
+                현재 글씨를 세 조건의 A와 B로 읽습니다. 1위 글자와 점수는 개인·공동 학습 보정 전의 값입니다.
               </p>
-            </details>
+              <table class="corpusTable" id="corpusTable" hidden>
+                <thead>
+                  <tr>
+                    <th scope="col">학습 자료</th>
+                    <th scope="col">모델 A</th>
+                    <th scope="col">모델 B</th>
+                  </tr>
+                </thead>
+                <tbody id="corpusAnswers"></tbody>
+              </table>
+              <button id="corpusLoad" class="action">이 글씨로 비교</button>
+              <p id="corpusProgress" role="status"></p>
+            </div>
           </div>
           <h3>사이트 참여자 평가</h3>
           <p>GitHub에 평가용으로 제출된 글씨를 기본 설정의 두 모델로 읽습니다. 위에서 회차를 바꿔 보세요.</p>
@@ -1090,6 +1152,10 @@
     <script src="src/training.js"></script>
     <script src="src/analysis.js"></script>
     <script src="src/research.js"></script>
+    <script src="src/corpus-results.js"></script>
+    <script id="realWeights" type="application/json" data-weights="src/real-weights.js"></script>
+    <script id="mixedWeights" type="application/json" data-weights="src/mixed-weights.js"></script>
+    <script src="src/corpus.js"></script>
     <script src="src/study.js"></script>
     <script src="src/lab.js"></script>
     <script src="src/app.js"></script>

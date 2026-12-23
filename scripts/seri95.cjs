@@ -21,30 +21,33 @@ function normalize(pixels, w, h) {
     }
   return image;
 }
-const input = fs.readFileSync(0);
-const atlas = blockAtlas(),
-  labels = new Set();
-function group() {
-  return { n: 0, a: 0, b: 0, diff: 0 };
-}
-const all = group(),
-  open = group(),
-  closed = group();
-for (let i = 0; i < input.length; ) {
-  const id = input.readUInt16LE(i),
-    w = input[i + 2],
-    h = input[i + 3];
-  labels.add(id);
-  i += 4;
-  const x = normalize(input.subarray(i, i + w * h), w, h);
-  i += w * h;
-  const [{ a, b, diff }] = atlas.classify(x, null, 35);
-  for (const r of [all, (id - 0xac00) % 28 ? closed : open]) {
-    r.n++;
-    if (a.label.charCodeAt(0) === id) r.a++;
-    if (b.label.charCodeAt(0) === id) r.b++;
-    if (diff) r.diff++;
+module.exports = { normalize };
+if (require.main === module) {
+  const input = fs.readFileSync(0);
+  const atlas = blockAtlas(process.argv[2]),
+    labels = new Set();
+  function group() {
+    return { n: 0, a: 0, b: 0, diff: 0 };
   }
+  const all = group(),
+    open = group(),
+    closed = group();
+  for (let i = 0; i < input.length; ) {
+    const id = input.readUInt16LE(i),
+      w = input[i + 2],
+      h = input[i + 3];
+    labels.add(id);
+    i += 4;
+    const x = normalize(input.subarray(i, i + w * h), w, h);
+    i += w * h;
+    const [{ a, b, diff }] = atlas.classify(x, null, 35);
+    for (const r of [all, (id - 0xac00) % 28 ? closed : open]) {
+      r.n++;
+      if (a.label.charCodeAt(0) === id) r.a++;
+      if (b.label.charCodeAt(0) === id) r.b++;
+      if (diff) r.diff++;
+    }
+  }
+  if (all.n !== 51785 || labels.size !== 520) throw Error('SERI95 검증 표본 수 오류');
+  console.log(JSON.stringify({ all, open, closed }));
 }
-if (all.n !== 51785 || labels.size !== 520) throw Error('SERI95 검증 표본 수 오류');
-console.log(JSON.stringify({ all, open, closed }));

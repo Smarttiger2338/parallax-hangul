@@ -1408,6 +1408,7 @@ async function start() {
   if (url !== location.href) return;
   syncAddress(false, blockMode === initial.syllables);
   const query = new URL(url).searchParams;
+  if (view && blockMode && query.get('study') === 'corpus') return launchStudy('corpus');
   if (view && query.has('compare') && query.has('rng')) {
     let input;
     try {

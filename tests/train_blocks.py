@@ -1,7 +1,8 @@
 """generate_blocks.cjs로 만든 입력에서 두 모델을 학습하고 회차별 가중치를 저장한다."""
 
 from pack_blocks import write_weights
-import sys
+import argparse
+from pathlib import Path
 import time
 import numpy as np
 
@@ -12,10 +13,32 @@ ids = np.arange(N)
 # generate_blocks.cjs와 같은 순서로 받침 없음, ㄹ, ㅌ 표본을 추가한다.
 focus = ids[np.isin(ids % 28, [0, 8, 25])]
 train_ids = np.concatenate((np.tile(ids, 40), np.tile(focus, 64)))
-data = np.memmap(sys.argv[1], dtype=np.uint8, mode="r").reshape(-1, 576)
+parser = argparse.ArgumentParser()
+parser.add_argument('synthetic', type=Path)
+parser.add_argument('--corpus', choices=['block', 'real', 'mixed'], default='block')
+parser.add_argument('--seri', type=Path)
+args = parser.parse_args()
+data = np.memmap(args.synthetic, dtype=np.uint8, mode="r").reshape(-1, 576)
 assert len(data) == len(train_ids) + N
-x = data[:-N].astype("f") / 9
 valid = data[-N:].astype("d") / 9
+if args.corpus == "block":
+    x = data[:-N].astype("f") / 9
+else:
+    if args.seri is None:
+        parser.error("--seri 경로를 지정하세요.")
+    real_ids = np.fromfile(args.seri / "train.ids", dtype="<u2").astype(int)
+    real = np.memmap(args.seri / "train.bin", dtype=np.uint8, mode="r").reshape(-1, 576)
+    assert len(real) == len(real_ids) and len(np.unique(real_ids)) == 520
+    if args.corpus == "real":
+        train_ids = real_ids
+        x = real.astype("f") / 255
+    else:
+        n = len(train_ids)
+        train_ids = np.concatenate([train_ids, real_ids])
+        x = np.empty((len(train_ids), 576), dtype="f")
+        np.divide(data[:-N], 9, out=x[:n], dtype="f")
+        np.divide(real, 255, out=x[n:], dtype="f")
+print(args.corpus, len(x), flush=True)
 y = np.column_stack([train_ids // 588, train_ids // 28 % 21 + 19, train_ids % 28 + 40])
 start = time.time()
 
@@ -112,4 +135,4 @@ packs = []
 for a, b in zip(train(2), train(5)):
     packs.append([a[0], b[0]])
     print("disagree", np.count_nonzero(a[1] != b[1]), flush=True)
-write_weights(packs)
+write_weights(packs, args.corpus)

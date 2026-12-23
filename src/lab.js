@@ -190,6 +190,10 @@ function setupAnalysis() {
     chooseView('write');
   }
   $('heatDraw').onclick = drawInput;
+  $('compareDrawing').onclick = () => {
+    show('study');
+    study.launch('drawing');
+  };
 
   function paint(canvas, pixels, cells, key, scale) {
     const ctx = canvas.getContext('2d'),
@@ -209,6 +213,7 @@ function setupAnalysis() {
     return (x > 0 ? '+' : '') + (100 * x).toFixed(1) + '%p';
   }
   function heat() {
+    $('compareDrawing').hidden = !source || !blockMode;
     clearTimeout(timer);
     const restoring = useHandwriting && (coach.restoring || coach.restoreFailed);
     $('heatBody').hidden = !source || restoring;

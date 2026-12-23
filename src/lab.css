@@ -849,9 +849,104 @@
 #seri .labLine {
   margin-top: 0;
 }
-#seriGroup {
-  max-width: 130px;
-}
 #study #unitSlider {
   min-width: 76px;
+}
+#seri #seriGroup {
+  width: auto;
+  max-width: 100%;
+}
+#corpusMetric {
+  width: auto;
+}
+.corpusTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.corpusTable caption {
+  text-align: left;
+  color: #b0c2d5;
+  font-size: 12px;
+}
+.corpusTable th,
+.corpusTable td {
+  padding: 10px 0;
+  text-align: right;
+  border-bottom: 1px solid var(--line);
+}
+.corpusTable th {
+  font-size: 13px;
+  color: var(--series, var(--muted));
+}
+.corpusTable th:first-child {
+  text-align: left;
+  width: 23%;
+}
+.corpusTable td {
+  font-size: 18px;
+  font-weight: 650;
+}
+.corpusTable small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: #abbcd0;
+  margin-top: 3px;
+}
+#analysis #seriNote {
+  white-space: pre-line;
+  color: #c7d6e7;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+#analysis #corpusChart {
+  width: 100%;
+  cursor: crosshair;
+  image-rendering: auto;
+}
+#corpusKey {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px;
+  padding-top: 8px;
+  font-size: 13px;
+}
+#corpusSample {
+  margin-top: 12px;
+}
+#corpusName {
+  margin-right: auto;
+  word-break: keep-all;
+}
+#corpusImage canvas {
+  width: 60px;
+}
+#seri summary {
+  cursor: pointer;
+  color: var(--a);
+}
+#corpusProgress:empty {
+  display: none;
+}
+@media (max-width: 440px) {
+  .corpusTable td {
+    font-size: 15px;
+  }
+  .corpusTable small {
+    font-size: 10px;
+  }
+  .corpusTable th {
+    font-size: 12px;
+  }
+  #corpusKey {
+    font-size: 11px;
+  }
+  #analysis #seriNote {
+    font-size: 11px;
+  }
+  #corpusImage canvas {
+    width: 44px;
+  }
 }

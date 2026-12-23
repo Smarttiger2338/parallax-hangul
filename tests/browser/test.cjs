@@ -169,6 +169,41 @@ async function checkLoading(page, origin) {
   assert.equal(await page.locator('#modelProgress').getAttribute('value'), '100');
 }
 
+async function checkCorpus(page, origin) {
+  await page.goto(origin + '/?study=corpus&epoch=36&id=0#syllables');
+  await page.locator('#seriRows').filter({ hasText: '76.30%' }).waitFor();
+  assert.equal(await page.locator('#seriRows tr').count(), 3);
+  assert.match(await page.textContent('#seriRows'), /76.46%/);
+  await page.selectOption('#seriGroup', 'other');
+  assert.match(await page.textContent('#seriScope'), /10,652/);
+  await page.selectOption('#corpusMetric', '2');
+  await page.locator('#analysisEpoch').press('Home');
+  assert.match(await page.textContent('#seriScope'), /1회차/);
+  const [csv] = await Promise.all([page.waitForEvent('download'), page.click('#corpusCSV')]);
+  const rows = fs
+    .readFileSync(await csv.path(), 'utf8')
+    .trim()
+    .split('\r\n');
+  assert.equal(rows.length, 649);
+  assert.ok(rows.includes('all,36,real,51785,39514,39594,13574'));
+  await page.click('#corpusDraw');
+  await stroke(page, [0.25, 0.28], [0.65, 0.62]);
+  await page.click('#openAnalysis');
+  await page.click('#compareDrawing');
+  assert.match(await page.textContent('#corpusName'), /내 손글씨/);
+  await page.route('**/real-weights.js*', route => route.fulfill({ status: 503 }), { times: 1 });
+  await page.click('#corpusLoad');
+  await page.locator('#corpusProgress').filter({ hasText: '다시 시도' }).waitFor();
+  await page.click('#corpusLoad');
+  await page.locator('#corpusTable').waitFor();
+  assert.equal(await page.locator('#corpusAnswers td').count(), 6);
+  const before = await page.textContent('#corpusAnswers');
+  await page.locator('#analysisEpoch').press('Home');
+  assert.notEqual(await page.textContent('#corpusAnswers'), before);
+  assert.ok(await page.locator('#analysis').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await page.click('#analysis .dismiss');
+}
+
 async function checkStudy(page, origin) {
   const fit = async () =>
     assert.ok(
@@ -348,6 +383,7 @@ async function run() {
     await page.click('#analysis .dismiss');
     await page.setViewportSize({ width: 320, height: 650 });
     await checkStudy(page, origin);
+    await checkCorpus(page, origin);
     assert.deepEqual(errors, []);
     console.log(
       'Chrome에서 두 탭 정답 동기화, 최근 글씨 유지, 3D 저장, 평가 편집, 모바일 위치, 상세 CSV와 히트맵 확인',

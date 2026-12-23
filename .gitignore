@@ -21,3 +21,8 @@ _site/
 node_modules/
 
 parallax-study-*.json
+
+SERI_Train.*
+SERI_Test.zip
+*.hgu1
+*.ids

@@ -36,14 +36,15 @@ const api = Function(
 )();
 
 // 자모와 ㅁ·ㅇ만 다룰 때는 완성형 가중치를 읽지 않는다.
-function readCheckpoints() {
-  const packed = Function(source('block-weights') + '\nreturn packedBlocks;')();
+function readCheckpoints(corpus = 'block') {
+  if (!['block', 'real', 'mixed'].includes(corpus)) throw Error('Unknown corpus');
+  const packed = /var packedBlocks="([A-Za-z0-9+/=]+)";/.exec(source(corpus + '-weights'))[1];
   const data = gunzipSync(Buffer.from(packed, 'base64'));
   return api.decodeCheckpoints(new Uint8Array(data));
 }
 
-function blockAtlas() {
-  return api.createBlockAtlas(api.blocks, readCheckpoints());
+function blockAtlas(corpus) {
+  return api.createBlockAtlas(api.blocks, readCheckpoints(corpus));
 }
 
 module.exports = { ...api, blockAtlas, readCheckpoints };

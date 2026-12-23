@@ -1,3 +1,7 @@
 src/block-weights.js
 src/fixture.js
 _site/
+
+src/real-weights.js
+src/mixed-weights.js
+src/corpus-results.js

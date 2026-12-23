@@ -44,32 +44,10 @@ function createStudy() {
     request;
   const menu = Array.from($('studyMenu').children);
   const percent = n => (n * 100).toFixed(1) + '%';
-  // scripts/seri95.py와 scripts/seri95.cjs로 집계한 block-v2의 최종 회차.
-  function seriResults() {
-    const data = {
-      all: { n: 51785, a: 1294, b: 1167, diff: 37664 },
-      open: { n: 16367, a: 792, b: 678, diff: 11283 },
-      closed: { n: 35418, a: 502, b: 489, diff: 26381 },
-    };
-    const row = data[$('seriGroup').value];
-    $('seriResults').replaceChildren(
-      ...['a', 'b'].map(k =>
-        studyCard(
-          '모델 ' + k.toUpperCase(),
-          ((row[k] * 100) / row.n).toFixed(2) + '%',
-          formatCount(row[k]) + ' / ' + formatCount(row.n) + ' 정답',
-        ),
-      ),
-    );
-    $('seriNote').textContent =
-      '두 모델의 답이 다른 글씨 ' +
-      formatCount(row.diff) +
-      '장 · 스캔한 손글씨를 11,172자 중에서 판정한 결과입니다.';
-  }
-  $('seriGroup').onchange = seriResults;
+  const corpus = createCorpusComparison(jump);
   function field() {
     $('seri').hidden = kind !== 'block';
-    if (kind === 'block') seriResults();
+    if (kind === 'block') corpus.render(at, source, sourceName);
     $('fieldResults').replaceChildren();
     $('fieldDiff').textContent = '';
     if (!stats) return;
@@ -635,6 +613,11 @@ function createStudy() {
     } else update();
   }
   function launch(input) {
+    if (input === 'corpus' || input === 'drawing') {
+      choose('field');
+      if (input === 'drawing') $('corpusSample').scrollIntoView({ block: 'center' });
+      return;
+    }
     choose('race');
     $('raceLetters').value = input.letters;
     $('raceSeed').value = input.seed;
@@ -644,6 +627,7 @@ function createStudy() {
     render,
     launch,
     close() {
+      corpus.close();
       request?.abort();
       stats = request = null;
       source = null;
