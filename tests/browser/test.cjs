@@ -6,6 +6,14 @@ const { chromium } = require('playwright-core');
 const { buildSite } = require('../../scripts/build.cjs');
 const { build } = require('../../scripts/community.cjs');
 
+// 닫기 이벤트가 history.back()으로 원래 화면을 복원한 뒤에만 다음 주소로 이동한다.
+async function closeAnalysis(page) {
+  await page.click('#analysis .dismiss');
+  await page.locator('#analysis').waitFor({ state: 'hidden' });
+  await page.waitForURL(u => !u.searchParams.has('study') && !u.searchParams.has('compare'));
+  await page.locator('main:not([inert])').waitFor();
+}
+
 async function stroke(page, from, to) {
   const pad = page.locator('#ink');
   await pad.scrollIntoViewIfNeeded();
@@ -77,7 +85,7 @@ async function checkEvaluation(page) {
   await remove.click();
   await page.locator('#testList > div').waitFor({ state: 'detached' });
   assert.match(await page.textContent('#testCount'), /0개/);
-  await page.click('#analysis .dismiss');
+  await closeAnalysis(page);
   await page.click('#erase');
   assert.equal(await page.inputValue('#truth'), '');
 }
@@ -209,8 +217,7 @@ async function checkCorpus(page, origin) {
   await page.locator('#analysisEpoch').press('Home');
   assert.notEqual(await page.textContent('#corpusAnswers'), before);
   assert.ok(await page.locator('#analysis').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
-  await page.click('#analysis .dismiss');
-  await page.waitForURL(u => !u.searchParams.has('study'));
+  await closeAnalysis(page);
 }
 
 async function checkStudy(page, origin) {
@@ -239,6 +246,23 @@ async function checkStudy(page, origin) {
       await page.fill('#raceSeed', '18');
       assert.match(await page.textContent('#raceStatus'), /다시 학습/);
       assert.ok(await page.isDisabled('#saveStudy'));
+      await panel('pair');
+      await panel('race');
+      assert.equal(new URL(page.url()).searchParams.get('study'), 'race');
+      assert.ok(!new URL(page.url()).searchParams.has('compare'));
+      await page.reload();
+      await page.locator('#raceForm').waitFor();
+      assert.equal(await page.inputValue('#raceSeed'), '18');
+      assert.equal(await page.inputValue('#raceLetters'), data.input.letters);
+      assert.ok(await page.isHidden('#raceOutput'));
+      assert.ok(await page.isDisabled('#raceLink'));
+      await page.evaluate(() => {
+        document.querySelector('#raceForm').requestSubmit();
+        document.querySelector('#stopRace').click();
+      });
+      assert.match(await page.textContent('#raceStatus'), /중단/);
+      assert.ok(await page.isHidden('#stopRace'));
+      assert.ok(await page.isEnabled('#raceForm button'));
       await page.click('#raceForm button');
       await page.locator('#raceTitle').filter({ hasText: '시드 18' }).waitFor();
     }
@@ -379,7 +403,20 @@ async function checkStudy(page, origin) {
   await replay('pair');
   await page.click('#pairClear');
   assert.ok(await page.isHidden('#pairOutput'));
-  await page.click('#analysis .dismiss');
+  await panel('race');
+  await page.evaluate(() => {
+    const terminate = Worker.prototype.terminate;
+    Worker.prototype.terminate = function () {
+      Worker.prototype.terminate = terminate;
+      terminate.call(this);
+      document.querySelector('#raceForm').dataset.stopped = 'yes';
+    };
+    document.querySelector('#raceForm').requestSubmit();
+    document.querySelector('#analysis').close();
+  });
+  await page.locator('#raceForm[data-stopped=yes]').waitFor({ state: 'attached' });
+  assert.ok(await page.isEnabled('#raceForm button'));
+  await page.waitForURL(u => !u.searchParams.has('study') && !u.searchParams.has('compare'));
   const { trainComparison } = require('../../scripts/models.cjs');
   const input = { kind: 'jamo', letters: 'ㅣㅡ', seed: 22 };
   await page.goto(origin + '/?compare=ㅣㅡ&rng=22&epoch=36#vol');
@@ -408,7 +445,7 @@ async function checkStudy(page, origin) {
     .locator('#replayNote')
     .filter({ hasText: /36회 결과 일치.*이전 방식/ })
     .waitFor();
-  await page.click('#analysis .dismiss');
+  await closeAnalysis(page);
   for (const hash of ['vol', 'binary']) {
     await page.goto(origin + '/?epoch=21&id=13#' + hash);
     await page.click('#openAnalysis');
@@ -416,7 +453,7 @@ async function checkStudy(page, origin) {
     await panel('units');
     await page.locator('#unitScores').filter({ hasText: '활성값' }).waitFor();
     assert.equal(await page.locator('#unitSlider').getAttribute('max'), hash === 'vol' ? '48' : '18');
-    await page.click('#analysis .dismiss');
+    await closeAnalysis(page);
   }
 }
 
@@ -487,7 +524,7 @@ async function checkLegacyLessons(page, origin) {
   await page.click('#openAnalysis');
   await page.click('[data-panel=study]');
   await page.locator('#fieldCount').filter({ hasText: '모델 버전' }).waitFor();
-  await page.click('#analysis .dismiss');
+  await closeAnalysis(page);
   await page.click('#communityButton');
   await page.click('#syncCommunity');
   await page.locator('#predictionNote').waitFor({ state: 'hidden' });
@@ -500,8 +537,7 @@ async function checkStudyLinks(page, origin) {
   await page.click('#retry');
   await page.locator('#seriRows tr').first().waitFor();
   assert.equal(page.url(), url);
-  await page.click('#analysis .dismiss');
-  await page.waitForURL(u => !u.searchParams.has('study'));
+  await closeAnalysis(page);
   await page.click('#map');
   await page.goBack();
   await page.locator('#vol[aria-pressed=true]').waitFor();
@@ -513,8 +549,7 @@ async function checkStudyLinks(page, origin) {
   await page.click('[data-panel=study]');
   await page.click('#realErrors > summary');
   await page.waitForURL(u => u.searchParams.get('study') === 'errors');
-  await page.click('#analysis .dismiss');
-  await page.waitForURL(u => !u.searchParams.has('study'));
+  await closeAnalysis(page);
   await page.goBack();
   await page.locator('#vol[aria-pressed=true]').waitFor();
   await page.goto(url);
@@ -561,7 +596,13 @@ async function checkStudyLinks(page, origin) {
   await page.getByRole('slider', { name: '가로 이동' }).press('End');
   assert.match(await page.textContent('#answerA'), /힌/);
   assert.match(await page.textContent('#answerB'), /힌/);
+  await page.reload();
+  await page.locator('#answerA').filter({ hasText: '힌' }).waitFor();
+  assert.equal(await page.getByRole('slider', { name: '가로 이동' }).inputValue(), '5');
   await page.click('#compareDrawing');
+  assert.equal(new URL(page.url()).searchParams.get('study'), 'corpus');
+  await page.reload();
+  await page.locator('#corpusLoad').waitFor();
   assert.equal(await page.inputValue('#corpusInput'), 'changed');
   await page.click('#corpusLoad');
   const mixed = page.locator('#corpusAnswers tr').last();
@@ -577,11 +618,23 @@ async function checkStudyLinks(page, origin) {
   await page.click('[data-study=units]');
   assert.equal(await page.inputValue('#unitInput'), 'changed');
   assert.match(await page.textContent('#unitScores'), /힌 점수.*힌 점수/);
+  const neuron = await page.inputValue('#unitSlider');
+  await page.reload();
+  await page.locator('#unitScores').filter({ hasText: '힌 점수' }).waitFor();
+  assert.equal(await page.inputValue('#unitSlider'), neuron);
   await page.selectOption('#unitInput', 'original');
+  await page.reload();
+  await page.locator('#unitScores').filter({ hasText: '한 점수' }).waitFor();
+  assert.equal(await page.inputValue('#unitInput'), 'original');
   assert.match(await page.textContent('#unitScores'), /한 점수/);
   await page.click('[data-study=field]');
+  await page.click('#corpusLoad');
+  await mixed.waitFor();
   assert.equal(await page.inputValue('#corpusInput'), 'original');
   assert.match(await mixed.textContent(), /한99\.7%한97\.0%/);
+  await page.click('[data-panel=heat]');
+  await page.click('#shapeReset');
+  await page.click('[data-panel=study]');
   await page.route('**/seri-matrices.js*', r => r.fulfill({ status: 503 }), { times: 1 });
   await page.click('#realErrors > summary');
   await page.click('#errorRetry');
@@ -616,6 +669,35 @@ async function checkStudyLinks(page, origin) {
     .locator('#outcomeRound')
     .filter({ hasText: /^36회차/ })
     .waitFor();
+  await page.click('#letterChanges > summary');
+  await page.locator('#changeRows tr').first().waitFor();
+  assert.match(await page.textContent('#changeSummary'), /증가 282자.*동일 58자.*감소 180자/);
+  await page.selectOption('#changeFilter', 'down');
+  assert.match(await page.locator('#changeRows tr').first().textContent(), /^즉.*-11장/);
+  await page.click('#changeNext');
+  assert.match(await page.textContent('#changeCount'), /9~16/);
+  const [changes] = await Promise.all([page.waitForEvent('download'), page.click('#changeSave')]);
+  const changeRows = fs
+    .readFileSync(await changes.path(), 'utf8')
+    .trim()
+    .split('\r\n')
+    .slice(1);
+  assert.equal(changeRows.length, 180);
+  assert.ok(changeRows.every(r => Number(r.split(',')[8]) < 0));
+  await page.selectOption('#changeBase', '5');
+  await page.fill('#changeSearch', '밀');
+  assert.match(await page.textContent('#changeRows'), /밀.*-7장/);
+  const changeURL = new URL(page.url()).searchParams;
+  assert.equal(changeURL.get('changes'), '1');
+  assert.equal(changeURL.get('target'), '밀');
+  assert.equal(changeURL.get('baseline'), '5');
+  await page.selectOption('#changeModel', '0');
+  await page.fill('#changeSearch', '');
+  assert.match(await page.textContent('#changeSummary'), /감소 180자/);
+  await page.selectOption('#changeModel', '1');
+  assert.match(await page.textContent('#changeSummary'), /감소 190자/);
+  assert.ok(await page.locator('#analysis').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await page.click('#letterChanges > summary');
   await page.selectOption('#errorSort', 'ensemble');
   const [ranking] = await Promise.all([page.waitForEvent('download'), page.click('#rankSave')]);
   const ranks = fs
@@ -727,9 +809,14 @@ async function checkStudyLinks(page, origin) {
   assert.ok(await page.locator('#analysis').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
   const [csv] = await Promise.all([page.waitForEvent('download'), page.click('#matrixSave')]);
   assert.match(fs.readFileSync(await csv.path(), 'utf8'), /block-v4,1,가,/);
-  await page.click('#analysis .dismiss');
-  await page.goto(origin + '/?study=errors&epoch=36#syllables');
+  await closeAnalysis(page);
+  await page.goto(origin + '/?study=errors&epoch=36&changes=1&target=즉&change=down#syllables');
   await page.locator('#errorScope').filter({ hasText: '3,351장' }).waitFor();
+  await page.locator('#changeRows').filter({ hasText: '즉' }).waitFor();
+  assert.equal(await page.inputValue('#changeFilter'), 'down');
+  assert.equal(await page.inputValue('#changeSearch'), '즉');
+  assert.equal(await page.locator('#changeRows tr').count(), 1);
+  await page.click('#letterChanges > summary');
   assert.ok(await page.isVisible('#rankRows'));
   await page.click('#rankNext');
   assert.equal(new URL(page.url()).searchParams.get('page'), '2');
@@ -825,8 +912,20 @@ async function checkPairReplay(page, origin) {
   await load();
   await page.locator('#replayTitle').filter({ hasText: '이전 혼합' }).waitFor();
   assert.match(await page.textContent('#replayNote'), /36회 결과 일치/);
+  await page.click('[data-study=field]');
+  await page.click('#corpusLoad');
+  await page.locator('#corpusAnswers tr').last().waitFor();
+  assert.equal(await page.locator('#corpusAnswers tr').count(), 3);
+  await page.reload();
+  await page.click('[data-study=pair]');
+  await load();
+  await page.locator('#replayTitle').filter({ hasText: '이전 혼합' }).waitFor();
+  await page.click('[data-study=field]');
+  await page.click('#corpusLoad');
+  await page.locator('#corpusAnswers tr').last().waitFor();
+  assert.equal(await page.locator('#corpusAnswers tr').count(), 3);
   assert.ok(await page.locator('#analysis').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
-  await page.click('#analysis .dismiss');
+  await closeAnalysis(page);
 }
 
 async function run() {
@@ -907,7 +1006,13 @@ async function run() {
     await page.click('[data-panel="mistakes"]');
     await page.click('#openHeat');
     assert.match(await page.textContent('#heatNote'), /^굃/);
+    await page.click('[data-panel=study]');
+    await page.click('[data-study=units]');
+    await page.reload();
+    await page.locator('#unitName').filter({ hasText: '굃' }).waitFor();
+    await page.click('[data-panel=heat]');
     await page.click('#returnSource');
+    assert.match(await page.textContent('#heatNote'), /^각/);
     await page.locator('#heatReadout').filter({ hasText: '최대' }).waitFor();
     const map = page.locator('#mapA');
     await map.scrollIntoViewIfNeeded();
@@ -917,13 +1022,13 @@ async function run() {
       .locator('#heatReadout')
       .filter({ hasText: /미만 감소.*미만 증가/ })
       .waitFor();
-    await page.click('#analysis .dismiss');
+    await closeAnalysis(page);
     await page.goto(origin + '/?epoch=21&id=778#binary');
     await page.locator('#twoLetters[aria-pressed=true]').waitFor();
     await page.locator('#models strong').first().filter({ hasText: '>99.9%' }).waitFor();
     await page.click('#openAnalysis');
     await page.locator('#answerA').filter({ hasText: '>99.9%' }).waitFor();
-    await page.click('#analysis .dismiss');
+    await closeAnalysis(page);
     await page.setViewportSize({ width: 320, height: 650 });
     await checkStudy(page, origin);
     await checkCorpus(page, origin);

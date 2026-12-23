@@ -11,6 +11,21 @@ function setupAnalysis() {
       at = readAddress(location).epoch;
       $('analysisEpoch').value = at + 1;
     }
+    const query = new URLSearchParams(location.search);
+    const index = query.get('sample');
+    if (
+      index &&
+      /^\d+$/.test(index) &&
+      (isMulticlass ? view.indices.includes(Number(index)) : Number(index) < 1025)
+    ) {
+      selected = Number(index);
+      heatSource(selected);
+    }
+    if (heatIndex !== null && source) {
+      resetShape(query);
+      transformed = Object.values(shape).some(Boolean) ? transformInk(source, shape) : null;
+    }
+    if (['heat', 'mistakes', 'effects'].includes(input)) return show(input);
     show('study');
     study.launch(input);
   }
@@ -128,6 +143,7 @@ function setupAnalysis() {
       selected = ids[(ids.indexOf(selected) + step + ids.length) % ids.length];
       showMistake();
       heatSource(selected);
+      syncPanel();
     };
   }
   $('openScene').onclick = () => go(at);
@@ -148,11 +164,13 @@ function setupAnalysis() {
   $('returnSource').onclick = () => {
     heatSource(writing ? null : glyph);
     heat();
+    syncPanel();
   };
   $('openHeat').onclick = () => {
     if (selected == null) return;
     heatSource(selected);
     show('heat');
+    syncPanel();
   };
 
   const shape = {},
@@ -173,21 +191,44 @@ function setupAnalysis() {
       shape[id] = Number(slider.value);
       value.textContent = slider.value + unit;
       heat();
+      syncPanel();
     };
-    sliders.push(() => {
-      shape[id] = 0;
-      slider.value = 0;
-      value.textContent = '0' + unit;
+    sliders.push(query => {
+      const n = Number(query?.get(id) ?? 0);
+      const steps = n / step;
+      const valid = n >= min && n <= max && Math.abs(steps - Math.round(steps)) < 1e-8;
+      shape[id] = valid ? Number(n.toFixed(1)) : 0;
+      slider.value = shape[id];
+      value.textContent = shape[id] + unit;
     });
     field.append(label, slider, value);
     $('shapeControls').append(field);
   }
-  function resetShape() {
-    sliders.forEach(reset => reset());
+  function resetShape(query) {
+    sliders.forEach(reset => reset(query));
+  }
+
+  // 원래 화면의 글자와 분석 중에 직접 고른 공개 표본을 구분한다.
+  function withSample(url) {
+    if (heatIndex == null) return url;
+    const q = url.searchParams;
+    if (writing || heatIndex !== glyph) q.set('sample', heatIndex);
+    for (const [key, n] of Object.entries(shape)) if (n) q.set(key, n);
+    if (transformed && panel === 'study' && $('unitInput').value === 'original') q.set('input', 'original');
+    return url;
+  }
+  function syncPanel() {
+    if (!modal.open) return;
+    if (panel === 'study') return study.syncLocation();
+    const url = new URL(experimentURL());
+    url.searchParams.set('study', panel);
+    url.searchParams.set('epoch', at + 1);
+    syncErrorAddress(withSample(url).href);
   }
   $('shapeReset').onclick = () => {
     resetShape();
     heat();
+    syncPanel();
   };
 
   let useHandwriting;
@@ -199,6 +240,7 @@ function setupAnalysis() {
   $('compareDrawing').onclick = () => {
     show('study');
     study.launch('drawing');
+    syncPanel();
   };
 
   function paint(canvas, pixels, cells, key, scale) {
@@ -711,7 +753,7 @@ function setupAnalysis() {
     if (panel === 'heat') heat();
     if (panel === 'effects') effects();
     if (panel === 'study') {
-      study ??= createStudy();
+      study ??= createStudy(withSample);
       study.render(at, source, sourceName, transformed);
     }
   }
@@ -729,7 +771,7 @@ function setupAnalysis() {
     b =>
       (b.onclick = () => {
         show(b.dataset.panel);
-        if (panel === 'study') study.syncLocation();
+        syncPanel();
       }),
   );
   $('analysisEpoch').oninput = ev => {
@@ -738,7 +780,7 @@ function setupAnalysis() {
       $('analysisRound').textContent = at + 1 + '회차';
       scoreTests(true);
     } else update();
-    if (panel === 'study') study.syncLocation();
+    syncPanel();
   };
   modal.onclose = () => {
     if (modal.open) return;

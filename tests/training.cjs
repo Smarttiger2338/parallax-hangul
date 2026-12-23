@@ -1,6 +1,13 @@
 const assert = require('node:assert/strict');
 const { resolveObjectURL } = require('node:buffer');
-const { runTraining, trainBinary, createLab, fixture } = require('../scripts/models.cjs');
+const {
+  runTraining,
+  trainBinary,
+  createLab,
+  fixture,
+  comparisonSteps,
+  trainComparison,
+} = require('../scripts/models.cjs');
 
 // Node에서 브라우저 워커에 전달할 스크립트와 프레임 전송 목록을 그대로 검사한다.
 class TestWorker {
@@ -36,9 +43,51 @@ async function checkTraining() {
     );
     assert.equal(TestWorker.sent, 36);
     assert.deepEqual(frames, local);
+    let terminated = 0,
+      fallback = 0;
+    global.Worker = class {
+      postMessage() {}
+      terminate() {
+        terminated++;
+      }
+    };
+    const controller = new AbortController();
+    const pending = runTraining(
+      [],
+      function stalled() {
+        fallback++;
+      },
+      {},
+      null,
+      { signal: controller.signal },
+    );
+    controller.abort();
+    await assert.rejects(pending, { name: 'AbortError' });
+    assert.equal(terminated, 1);
+    assert.equal(fallback, 0);
   } finally {
     delete global.Worker;
   }
+  const sample = { kind: 'jamo', letters: 'ㄱㄴ', seed: 17, runs: 3, fixed: true };
+  const expected = [];
+  trainComparison(sample, row => expected.push(row));
+  assert.deepEqual(
+    await runTraining([], trainComparison, sample, null, { steps: comparisonSteps }),
+    expected,
+  );
+  const stop = new AbortController();
+  let count = 0;
+  function* steps(input) {
+    for (const row of comparisonSteps(input)) {
+      if (++count === 2) stop.abort();
+      yield row;
+    }
+  }
+  await assert.rejects(runTraining([], trainComparison, sample, null, { signal: stop.signal, steps }), {
+    name: 'AbortError',
+  });
+  assert.equal(count, 2);
+  console.log('구조 비교 워커 종료와 브라우저 직접 학습 중단 확인');
   console.log('ㅁ·ㅇ 학습 36회차의 워커 결과와 로컬 결과 일치');
 }
 checkTraining().catch(error => {

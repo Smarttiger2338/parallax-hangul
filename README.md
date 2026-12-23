@@ -21,6 +21,8 @@ PARALLAX는 이 차이를 36회에 걸쳐 기록한다. 점을 하나 고르면 
 
 ## 두 모델 모두 어려워하는 글자는?
 
+[취약 글자 보강 전후 비교표](https://smarttiger2338.github.io/parallax-hangul/?study=errors&epoch=36&changes=1#syllables)에서 이전 혼합 모델과 현재 모델을 비교할 수 있다. 실제 손글씨 520자 중 앙상블 정답 수가 늘어난 글자는 282자, 같은 글자는 58자, 줄어든 글자는 180자다. [감소한 글자만 보기](https://smarttiger2338.github.io/parallax-hangul/?study=errors&epoch=36&changes=1&change=down#syllables)에서 ‘즉’을 검색하면 99장 중 78장에서 67장으로 줄어든 결과를 볼 수 있다.
+
 [앙상블 정답률이 낮은 순서](https://smarttiger2338.github.io/parallax-hangul/?study=errors&epoch=36&sort=ensemble#syllables)로 보거나 [두 모델보다 모두 낮은 글자](https://smarttiger2338.github.io/parallax-hangul/?study=errors&epoch=36&sort=belowBoth#syllables)만 고를 수 있다. 차이는 앙상블 정답률에서 A와 B 중 높은 정답률을 뺀 값이다. 현재 조건으로 전체 순위를 CSV로 저장할 수 있다.
 
 [실제 손글씨 오답 분석](https://smarttiger2338.github.io/parallax-hangul/?study=errors&epoch=36#syllables)에서 **둘 다 60% 미만**을 고르면 36회차 기준으로 6자가 남는다. ‘티’를 눌러 보면 검증 그림 100장 중 A는 57장, B는 50장을 맞혔다. 두 모델이 똑같이 ‘더’로 읽은 그림은 4장이다.

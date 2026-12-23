@@ -1,11 +1,13 @@
 // 집계는 공개한 체크포인트로 미리 계산한다. 개별 판정에만 추가 가중치가 필요하다.
-function createCorpusComparison(jump, inputChanged) {
+function createCorpusComparison(jump, inputChanged, address) {
   const names = { block: '합성', real: '실제', mixed: '혼합' };
   const keys = Object.keys(names);
   const alternatives = keys.filter(k => k !== defaultCorpus);
   const colors = ['#b7bef9', '#ffba72', '#62f6dd'];
   const weights = new Map();
-  const errors = createSeriAnalysis();
+  // 이전 필체 파일용 가중치도 이 캐시에 들어오므로 비교에 쓰는 키를 확인한다.
+  const readyForComparison = () => alternatives.every(key => weights.has(key));
+  const errors = createSeriAnalysis(address);
   let at = 35,
     source,
     original,
@@ -128,7 +130,7 @@ function createCorpusComparison(jump, inputChanged) {
   };
 
   function showAnswers() {
-    const ready = weights.size === alternatives.length;
+    const ready = readyForComparison();
     $('corpusLoad').hidden = !source || ready;
     $('corpusTable').hidden = !source || !ready;
     $('corpusAnswers').replaceChildren();
@@ -212,6 +214,7 @@ function createCorpusComparison(jump, inputChanged) {
   $('corpusInput').onchange = () => {
     inputChanged();
     selectImage();
+    errors.sync();
   };
   $('corpusDraw').onclick = () => {
     $('analysis').close();
@@ -236,7 +239,7 @@ function createCorpusComparison(jump, inputChanged) {
         $('corpusVariant').hidden = !variant;
         selectImage();
       } else showAnswers();
-      if (!active && weights.size !== alternatives.length) describeDownload();
+      if (!active && !readyForComparison()) describeDownload();
     },
     close() {
       active?.abort();

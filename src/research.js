@@ -76,12 +76,21 @@ function comparisonData({ kind, letters, seed, legacy = false, fixed = false }) 
 
 // 두 구조에 매 회차 같은 미니배치를 제공한다.
 function trainComparison(input, emit) {
+  for (const row of comparisonSteps(input)) if (row) emit(row);
+}
+
+// 워커를 사용할 수 없는 환경에서도 한 회차씩 제어권을 돌려줄 수 있다.
+function* comparisonSteps(input) {
   if (input.runs > 1) {
-    const runs = Array.from({ length: input.runs }, (_, i) => {
+    const runs = [];
+    for (let i = 0; i < input.runs; i++) {
       const rows = [];
-      trainComparison({ ...input, runs: 1, seed: (input.seed + i) % 1000000 }, row => rows.push(row));
-      return rows;
-    });
+      for (const row of comparisonSteps({ ...input, runs: 1, seed: (input.seed + i) % 1000000 })) {
+        rows.push(row);
+        yield null;
+      }
+      runs.push(rows);
+    }
     for (let e = 0; e < 36; e++) {
       function summary(key) {
         const values = runs.map(rows => rows[e][key]);
@@ -89,7 +98,7 @@ function trainComparison(input, emit) {
         const correct = mean(r => r.correct);
         return { correct, loss: mean(r => r.loss), sd: Math.sqrt(mean(r => (r.correct - correct) ** 2)) };
       }
-      emit({ e, linear: summary('linear'), mlp: summary('mlp') });
+      yield { e, linear: summary('linear'), mlp: summary('mlp') };
     }
     return;
   }
@@ -168,7 +177,7 @@ function trainComparison(input, emit) {
       [train[i], train[j]] = [train[j], train[i]];
     }
     const rate = 0.05 * (1 - (0.75 * e) / 35);
-    emit({ e, linear: linear(rate), mlp: mlp(rate) });
+    yield { e, linear: linear(rate), mlp: mlp(rate) };
   }
 }
 

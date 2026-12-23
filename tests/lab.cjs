@@ -41,6 +41,9 @@ for (const [, panel] of html.matchAll(/data-panel="(\w+)"/g)) {
 }
 const atlas = blockAtlas();
 const context = {
+  URL,
+  experimentURL: () => 'https://example.com/',
+  syncErrorAddress() {},
   $,
   blocks,
   blockMode: true,

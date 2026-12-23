@@ -1,10 +1,11 @@
 // file://로 열었을 때도 워커를 쓸 수 있도록 필요한 함수만 Blob에 넣는다.
-async function runTraining(dependencies, run, input, progress) {
+async function runTraining(dependencies, run, input, progress, { signal, steps } = {}) {
+  signal?.throwIfAborted();
   const source = [...dependencies, run].map(fn => fn.toString()).join('\n');
   const handler = `self.onmessage = ({data}) => ${run.name}(data, postMessage.bind(self));`;
   const url = URL.createObjectURL(new Blob([source, '\n', handler], { type: 'text/javascript' }));
   const frames = [];
-  let worker;
+  let worker, cancel;
 
   function receive(frame) {
     frames[frame.e] = frame;
@@ -14,7 +15,10 @@ async function runTraining(dependencies, run, input, progress) {
   try {
     worker = new Worker(url);
     await new Promise((resolve, reject) => {
+      cancel = () => reject(signal.reason);
+      signal?.addEventListener('abort', cancel, { once: true });
       worker.onmessage = ({ data }) => {
+        if (signal?.aborted) return;
         receive(data);
         if (data.e === 35) resolve();
       };
@@ -26,15 +30,28 @@ async function runTraining(dependencies, run, input, progress) {
     });
     return frames;
   } catch {
+    signal?.throwIfAborted();
     // 워커가 중간에 멈춰도 같은 시드로 처음부터 재현할 수 있다.
     frames.length = 0;
   } finally {
+    if (cancel) signal?.removeEventListener('abort', cancel);
     worker?.terminate();
     URL.revokeObjectURL(url);
   }
 
   await new Promise(resolve => setTimeout(resolve, 0));
-  run(input, receive);
+  signal?.throwIfAborted();
+  if (steps) {
+    let last = performance.now();
+    for (const frame of steps(input)) {
+      if (frame) receive(frame);
+      if (performance.now() - last >= 12) {
+        await new Promise(resolve => setTimeout(resolve, 0));
+        last = performance.now();
+      }
+      signal?.throwIfAborted();
+    }
+  } else run(input, receive);
   return frames;
 }
 

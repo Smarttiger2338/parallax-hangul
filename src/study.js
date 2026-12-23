@@ -63,7 +63,7 @@ function validPublicStats(data, kind) {
   );
 }
 
-function createStudy() {
+function createStudy(withSample) {
   let tab = 'field',
     kind,
     at,
@@ -74,10 +74,14 @@ function createStudy() {
     request;
   const menu = Array.from($('studyMenu').children);
   const percent = n => (n * 100).toFixed(1) + '%';
-  const corpus = createCorpusComparison(jump, () => {
-    $('unitInput').value = $('corpusInput').value;
-    unit = null;
-  });
+  const corpus = createCorpusComparison(
+    jump,
+    () => {
+      $('unitInput').value = $('corpusInput').value;
+      unit = null;
+    },
+    (tab, round) => withSample(studyAddress(tab, round)),
+  );
   function field() {
     $('seri').hidden = kind !== 'block';
     if (kind === 'block') corpus.render(at, source, sourceName, transformed);
@@ -333,6 +337,7 @@ function createStudy() {
         : '직전 학습과 같은 조건입니다.';
     raceResults();
     sharing();
+    syncLocation();
   };
   function raceResults() {
     $('raceOutput').hidden = !race || raceChanged();
@@ -364,9 +369,13 @@ function createStudy() {
           '장 더 맞혔어요.'
         : '두 구조의 정답 수가 같습니다.') + ' 그래프를 눌러 회차를 바꿔 보세요.';
   }
-  let comparisonId = 0;
+  let comparisonId = 0,
+    comparisonController;
   function releaseComparison() {
     comparisonId++;
+    comparisonController?.abort();
+    comparisonController = null;
+    $('stopRace').hidden = true;
     running = false;
     for (const el of $('raceForm').elements) el.disabled = false;
     syncRuns();
@@ -375,6 +384,8 @@ function createStudy() {
     if (running) return;
     running = true;
     const job = ++comparisonId;
+    comparisonController = new AbortController();
+    $('stopRace').hidden = false;
     const key = sessionKey;
     $('fileMessage').textContent = '';
     sharing();
@@ -385,12 +396,13 @@ function createStudy() {
     try {
       const legacy = imported?.version === 'linear-relu24-v1';
       const rows = await runTraining(
-        [rasterInk, createJamo, createBlocks, comparisonData],
+        [rasterInk, createJamo, createBlocks, comparisonData, comparisonSteps],
         trainComparison,
         { ...input, legacy },
         n => {
           if (job === comparisonId && key === sessionKey) status.textContent = '학습 중 · ' + n + ' / 36';
         },
+        { signal: comparisonController.signal, steps: comparisonSteps },
       );
       if (job !== comparisonId || sessionKey !== key) return;
       if (imported) {
@@ -423,18 +435,34 @@ function createStudy() {
       }
     }
   }
+  $('stopRace').onclick = () => {
+    if (!running) return;
+    releaseComparison();
+    $('raceStatus').textContent = '학습을 중단했습니다.';
+    sharing();
+    syncLocation();
+  };
+  function raceSettings() {
+    return comparisonInput(
+      kind,
+      tasks[kind].labels,
+      $('raceLetters').value.trim().normalize('NFC'),
+      $('raceSeed').valueAsNumber,
+      $('raceFixed').value === 'fixed',
+      Number($('raceRuns').value),
+    );
+  }
+  function setRaceFields(input) {
+    $('raceLetters').value = input.letters;
+    $('raceSeed').value = input.seed;
+    $('raceFixed').value = input.fixed ? 'fixed' : 'vary';
+    $('raceRuns').value = input.runs || 1;
+    syncRuns();
+  }
   $('raceForm').onsubmit = event => {
     event.preventDefault();
     try {
-      const input = comparisonInput(
-        kind,
-        tasks[kind].labels,
-        $('raceLetters').value.trim().normalize('NFC'),
-        $('raceSeed').valueAsNumber,
-        $('raceFixed').value === 'fixed',
-        Number($('raceRuns').value),
-      );
-      compare(input);
+      compare(raceSettings());
     } catch (err) {
       $('raceStatus').textContent = err.message;
     }
@@ -714,13 +742,36 @@ function createStudy() {
   function syncLocation() {
     if (!$('analysis').open || $('study').hidden) return;
     if (tab === 'field' && kind === 'block') return corpus.errors.sync();
-    if (tab === 'pair' || tab === 'units' || tab === 'field' || (tab === 'race' && !race && !running)) {
+    if (
+      tab === 'pair' ||
+      tab === 'units' ||
+      tab === 'field' ||
+      (tab === 'race' && (!race || raceChanged()) && !running)
+    ) {
       const url = new URL(experimentURL());
       url.searchParams.set('study', tab);
       url.searchParams.set('epoch', at + 1);
       if (tab === 'units' && source) {
+        withSample(url);
         url.searchParams.set('layer', layer + 1);
         url.searchParams.set('neuron', unit + 1);
+      }
+      if (tab === 'race') {
+        // 입력 중인 유효한 조건은 복원하되 완료된 실험 링크와 달리 자동 실행하지 않는다.
+        let draft;
+        try {
+          draft = raceSettings();
+        } catch {
+          /* 미완성 입력은 주소에 남기지 않는다. */
+        }
+        if (draft) {
+          url.searchParams.set('draft', draft.letters);
+          url.searchParams.set('rng', draft.seed);
+          if (draft.fixed) {
+            url.searchParams.set('fixed', '1');
+            url.searchParams.set('runs', draft.runs);
+          }
+        }
       }
       return syncErrorAddress(url.href);
     }
@@ -948,17 +999,36 @@ function createStudy() {
     } else update();
   }
   function launch(input) {
+    const query = new URLSearchParams(location.search);
+    if (transformed && input !== 'drawing' && query.get('input') === 'original') {
+      $('unitInput').value = $('corpusInput').value = 'original';
+    }
     if (['units', 'pair', 'field', 'race'].includes(input)) {
-      const query = new URLSearchParams(location.search);
       if (input === 'units') {
         layer = kind === 'block' && query.get('layer') === '2' ? 1 : 0;
         unit = Number(query.get('neuron')) - 1;
+      }
+      if (input === 'race' && query.has('draft') && query.get('rng')?.trim()) {
+        try {
+          setRaceFields(
+            comparisonInput(
+              kind,
+              tasks[kind].labels,
+              query.get('draft'),
+              Number(query.get('rng')),
+              query.get('fixed') === '1',
+              Number(query.get('runs') ?? 1),
+            ),
+          );
+          $('raceStatus').textContent = '실험 조건을 불러왔습니다. 학습을 시작하세요.';
+        } catch {
+          $('raceStatus').textContent = '저장한 실험 조건을 확인하세요.';
+        }
       }
       choose(input);
       return;
     }
     if (input === 'corpus' || input === 'drawing' || input === 'errors') {
-      const query = new URLSearchParams(location.search);
       if (input !== 'drawing') {
         for (const [name, id] of [
           ['scope', 'seriGroup'],
@@ -972,18 +1042,16 @@ function createStudy() {
       choose('field');
       if (input === 'errors') {
         corpus.errors.restore(query);
-        $('realErrors').querySelector('summary').scrollIntoView({ block: 'center' });
+        $(query.get('changes') === '1' ? 'letterChanges' : 'realErrors')
+          .querySelector('summary')
+          .scrollIntoView({ block: 'center' });
       }
-      if (input === 'corpus') $('realErrors').open = false;
+      if (input !== 'errors') $('realErrors').open = false;
       if (input === 'drawing') $('corpusSample').scrollIntoView({ block: 'center' });
       return;
     }
+    setRaceFields(input);
     choose('race');
-    $('raceLetters').value = input.letters;
-    $('raceSeed').value = input.seed;
-    $('raceFixed').value = input.fixed ? 'fixed' : 'vary';
-    $('raceRuns').value = input.runs || 1;
-    syncRuns();
     compare(input);
   }
   return {

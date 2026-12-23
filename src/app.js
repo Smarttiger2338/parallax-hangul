@@ -869,7 +869,7 @@ function syncAddress(push = false, keepURL = false) {
 // 회차를 움직이거나 검색할 때마다 뒤로 가기 항목이 늘어나지 않게 한다.
 function studyAddress(study, round) {
   const url = new URL(location.href);
-  url.hash = 'syllables';
+  url.hash = writing ? 'write-block' : 'syllables';
   url.search = new URLSearchParams({ study, epoch: round + 1 });
   if (blockMode && !writing) {
     url.searchParams.set('id', glyph);
@@ -892,7 +892,20 @@ function syncErrorAddress(url) {
   if (drillDown) state.parentCorpus = location.href;
   if (state.parentCorpus && after.get('study') === 'corpus') {
     const parent = new URL(state.parentCorpus);
-    const sameQuery = ['epoch', 'id', 'scope', 'curve', 'view', 'level'].every(
+    const sameQuery = [
+      'epoch',
+      'id',
+      'scope',
+      'curve',
+      'view',
+      'level',
+      'sample',
+      'width',
+      'slant',
+      'dx',
+      'dy',
+      'input',
+    ].every(
       key => (parent.searchParams.get(key) ?? (key === 'id' ? String(glyph) : null)) === after.get(key),
     );
     if (sameQuery) {
@@ -1495,7 +1508,8 @@ function restoreAddress(url, keep = true) {
   if (!keep) return;
   const query = new URL(url).searchParams;
   const study = query.get('study');
-  if (['units', 'pair', 'field', 'race'].includes(study)) return launchStudy(study);
+  if (['units', 'pair', 'field', 'race', 'heat', 'mistakes', 'effects'].includes(study))
+    return launchStudy(study);
   if (blockMode && (study === 'corpus' || study === 'errors')) return launchStudy(study);
   if (query.has('compare') && query.get('rng')?.trim()) {
     let input;

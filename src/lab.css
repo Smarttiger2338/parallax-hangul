@@ -995,7 +995,8 @@
 #errorShareNote:empty {
   display: none;
 }
-#errorSearch {
+#errorSearch,
+#changeSearch {
   background: #101f2f;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -1101,10 +1102,10 @@
 #rankRows td:nth-child(4) {
   color: #e4d5ff;
 }
-#rankRows [data-sign='1'] {
+:is(#rankRows, #changeRows) [data-sign='1'] {
   color: #83e6c3;
 }
-#rankRows [data-sign='-1'] {
+:is(#rankRows, #changeRows) [data-sign='-1'] {
   color: #ffb18f;
 }
 #realErrors .rankTable :is(th, td) {

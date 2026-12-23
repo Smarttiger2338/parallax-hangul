@@ -185,6 +185,14 @@ def compare_training():
         'letters': {chr(0xac00 + i): {'n': int((truth == i).sum()), **counts(actual, truth == i)}
                     for i in weak},
     }
+    # 36회차의 정답 수만 공개한다. 행 순서는 글자, 장수, 모델별 A·B·앙상블이다.
+    rows = []
+    for i in classes:
+        mask = truth == i
+        values = counts(actual, mask)
+        rows.append([chr(0xac00 + i), int(mask.sum()), *values['previous'],
+                     *values['control'], *values['mixed']])
+    summary = {'sha256': output['sha256'], 'rows': rows}
     variants = []
     for variant in range(2101, 2106):
         data = synthetic_images(variant)
@@ -193,6 +201,12 @@ def compare_training():
     output['variants'] = {'n': len(synthetic) * len(variants), **counts(total, slice(None))}
     (src.parent / 'docs/augmentation.json').write_text(
         json.dumps(output, ensure_ascii=False, indent=2) + '\n')
+    (src / 'letter-results.js').write_text(
+        '// scripts/compare-seri.py --augmentation\nconst letterResults = ' +
+        json.dumps(summary, ensure_ascii=False, separators=(',', ':')) + ';\n')
+    for name, start in [('previous', 4), ('control', 7)]:
+        drops = sorted((r[10] - r[start], r[0]) for r in rows if r[10] < r[start])
+        print(name, '앙상블 정답 수 감소', len(drops), '자', drops[:10])
     print(output['real'], output['weak'], output['variants'])
 
 

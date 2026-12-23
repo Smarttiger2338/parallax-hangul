@@ -103,7 +103,8 @@ function seriOutcomes(r) {
   return [together, r.a - together, r.b - together, r.same, r.n - r.a - r.b + together - r.same];
 }
 
-function createSeriAnalysis() {
+function createSeriAnalysis(studyAddress) {
+  const changes = setupLetterChanges(sync);
   const details = $('realErrors'),
     search = $('errorSearch'),
     order = $('errorSort');
@@ -130,6 +131,7 @@ function createSeriAnalysis() {
     if (/^[가-힣]$/.test(term())) q.set('letter', term());
     for (const [key, select] of Object.entries(controls))
       if (select.selectedIndex > 0) q.set(key, select.value);
+    changes.write(q);
     if (anchor !== null) q.set('anchor', anchor + 1);
     if (listPage) q.set('page', listPage + 1);
     url.search = q;
@@ -163,6 +165,7 @@ function createSeriAnalysis() {
     pinned = null;
     const requested = Number(params.get('page'));
     listPage = page = Number.isSafeInteger(requested) && requested > 0 ? requested - 1 : 0;
+    changes.restore(params);
     details.open = true;
     refresh();
   }
@@ -738,6 +741,140 @@ function createSeriAnalysis() {
       at = epoch;
       page = listPage;
       refresh();
+    },
+  };
+}
+
+// 36회차의 동일한 검증 표본끼리만 비교한다.
+function letterChanges(rows, base, metric) {
+  return rows.map(row => {
+    const [letter, n] = row,
+      before = row[base + metric],
+      now = row[8 + metric];
+    return { letter, n, before, now, delta: now - before, points: ((now - before) * 100) / n };
+  });
+}
+function setupLetterChanges(sync) {
+  const section = $('letterChanges'),
+    search = $('changeSearch'),
+    filter = $('changeFilter');
+  const base = $('changeBase'),
+    model = $('changeModel');
+  const size = 8;
+  let start = 0,
+    visible = [];
+  const signed = n => (n > 0 ? '+' : '') + n;
+  function update() {
+    start = 0;
+    const rows = letterChanges(letterResults.rows, Number(base.value), Number(model.value));
+    const down = rows.filter(r => r.delta < 0).length,
+      up = rows.filter(r => r.delta > 0).length;
+    $('changeSummary').textContent =
+      '증가 ' + up + '자 · 동일 ' + (rows.length - up - down) + '자 · 감소 ' + down + '자';
+    const term = search.value.trim().normalize('NFC');
+    visible = rows.filter(r => {
+      if (term && term !== r.letter) return false;
+      return filter.value === 'all' || filter.value === (r.delta > 0 ? 'up' : r.delta < 0 ? 'down' : 'same');
+    });
+    const direction = filter.value === 'up' ? -1 : 1;
+    visible.sort((a, b) => direction * (a.delta - b.delta || a.points - b.points));
+    render();
+  }
+  function render() {
+    const end = Math.min(visible.length, start + size);
+    $('changeCount').textContent = visible.length
+      ? visible.length + '자 중 ' + (start + 1) + '~' + end + '번째 · 정답 수 / 검증 장수'
+      : '이 조건에 맞는 글자가 없습니다.';
+    $('changeRows').replaceChildren(
+      ...visible.slice(start, end).map(r => {
+        const tr = document.createElement('tr');
+        const th = document.createElement('th');
+        th.scope = 'row';
+        th.textContent = r.letter;
+        tr.append(th);
+        for (const count of [r.before, r.now]) {
+          const td = tr.insertCell();
+          const small = document.createElement('small');
+          small.textContent = count + ' / ' + r.n;
+          td.append(((count * 100) / r.n).toFixed(2) + '%', small);
+        }
+        tr.insertCell().textContent = signed(r.delta) + '장';
+        const diff = tr.insertCell();
+        diff.dataset.sign = Math.sign(r.delta);
+        diff.textContent = (r.delta > 0 ? '+' : '') + r.points.toFixed(2);
+        return tr;
+      }),
+    );
+    $('changeBack').disabled = !start;
+    $('changeNext').disabled = end === visible.length;
+    $('changeSave').disabled = !visible.length;
+  }
+  section.ontoggle = () => {
+    if (section.open) update();
+    sync();
+  };
+  base.onchange =
+    model.onchange =
+    filter.onchange =
+    search.oninput =
+      () => {
+        update();
+        sync();
+      };
+  $('changeBack').onclick = () => {
+    start -= size;
+    render();
+  };
+  $('changeNext').onclick = () => {
+    start += size;
+    render();
+  };
+  $('changeSave').onclick = () => {
+    const method = ['A', 'B', 'ensemble'][Number(model.value)],
+      reference = base.value === '2' ? 'previous' : 'control';
+    const rows = [
+      'model,epoch,method,baseline,letter,samples,baseline_correct,current_correct,change,change_pp',
+    ];
+    for (const r of visible)
+      rows.push(
+        [
+          blockModelId,
+          36,
+          method,
+          reference,
+          r.letter,
+          r.n,
+          r.before,
+          r.now,
+          r.delta,
+          r.points.toFixed(2),
+        ].join(','),
+      );
+    download(
+      new Blob(['\ufeff' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8' }),
+      'seri95-change-' + reference + '-' + method + '.csv',
+    );
+  };
+  const controls = { baseline: base, method: model, change: filter };
+  return {
+    write(q) {
+      if (!section.open) return;
+      q.set('changes', '1');
+      for (const [key, control] of Object.entries(controls))
+        if (control.selectedIndex > 0) q.set(key, control.value);
+      const term = search.value.trim().normalize('NFC');
+      if (/^[가-힣]$/.test(term)) q.set('target', term);
+    },
+    restore(q) {
+      section.open = q.get('changes') === '1';
+      if (!section.open) return;
+      for (const [key, control] of Object.entries(controls)) {
+        control.value = q.get(key) ?? '';
+        if (control.selectedIndex < 0) control.selectedIndex = 0;
+      }
+      const term = (q.get('target') || '').normalize('NFC');
+      search.value = /^[가-힣]$/.test(term) ? term : '';
+      update();
     },
   };
 }

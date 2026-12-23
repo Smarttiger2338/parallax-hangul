@@ -28,7 +28,7 @@ const api = Function(
   const jamo = createJamo(rasterInk);
   return {
     defaultCorpus, blockModelId,
-    runPair, experimentScores, matchesExperiment, comparisonData, trainComparison, comparisonInput, inspectLayer, fixture, rasterInk, jamo, lab: createLab(), blocks: createBlocks(jamo, rasterInk),
+    runPair, experimentScores, matchesExperiment, comparisonData, comparisonSteps, trainComparison, comparisonInput, inspectLayer, fixture, rasterInk, jamo, lab: createLab(), blocks: createBlocks(jamo, rasterInk),
     createAtlas, createBlockAtlas, decodeCheckpoints, createFeedback, mergeLessons, planLessonMerge, normalizeRecords,
     scoreText, inkTrace, renderInkTrace, runTraining, trainBinary, createLab,
     trainingKey, trainedFrames, validTraining, syllableAccuracy, mistakeList, ensembleAnswer, answerScore, occlusion, transformInk, createEvaluation
