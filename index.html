@@ -633,6 +633,90 @@
               </details>
               <button id="corpusCSV" class="action border">검증 결과 36회 저장 · CSV</button>
             </div>
+            <details class="studyBox" id="realErrors">
+              <summary>실제 손글씨 · 글자별 순위와 오답 분석</summary>
+              <p>
+                혼합 모델 · SERI95 전체 520자 · 51,785장. 위의 검증 범위와 관계없이 분석 회차를 따라갑니다.
+                처음 펼칠 때 집계 자료 약 2.5 MB를 받습니다.
+              </p>
+              <p role="status" id="errorScope"></p>
+              <button class="border" id="errorRetry" hidden>다시 불러오기</button>
+              <div id="errorBody" hidden>
+                <div class="labLine">
+                  <input
+                    type="search"
+                    id="errorSearch"
+                    aria-label="정답 한 글자 검색"
+                    placeholder="정답 검색 · 흥"
+                    autocomplete="off"
+                  />
+                  <button class="border" id="errorReset">전체 보기</button>
+                </div>
+                <div class="labLine">
+                  <b>글자별 정답률</b>
+                  <select id="errorSort" aria-label="글자별 순위 정렬">
+                    <option value="low">평균 낮은 순</option>
+                    <option value="high">평균 높은 순</option>
+                    <option value="a">A 낮은 순</option>
+                    <option value="b">B 낮은 순</option>
+                    <option value="same">공통 오답 많은 순</option>
+                    <option value="weak">둘 다 60% 미만</option>
+                  </select>
+                </div>
+                <table class="corpusTable">
+                  <caption id="rankScope" aria-live="polite"></caption>
+                  <thead>
+                    <tr>
+                      <th>정답</th>
+                      <th>모델 A</th>
+                      <th>모델 B</th>
+                      <th>공통 오답</th>
+                    </tr>
+                  </thead>
+                  <tbody id="rankRows"></tbody>
+                </table>
+                <div class="labLine" id="rankNav">
+                  <button class="border" id="rankBack">이전</button><span id="rankPage"></span>
+                  <button class="border" id="rankNext">다음</button>
+                </div>
+                <div id="errorDetail">
+                  <h3 id="errorTitle"></h3>
+                  <p>
+                    공통 오답은 두 모델이 같은 틀린 글자를 고른 경우입니다. 여러 부분이 틀린 글씨는 해당
+                    부분마다 한 번씩 셉니다.
+                  </p>
+                  <table class="corpusTable">
+                    <thead>
+                      <tr>
+                        <th>오답 수</th>
+                        <th>모델 A</th>
+                        <th>모델 B</th>
+                        <th>공통</th>
+                      </tr>
+                    </thead>
+                    <tbody id="errorParts"></tbody>
+                  </table>
+                  <h3>혼동 행렬</h3>
+                  <div class="labLine">
+                    <select id="matrixMetric" aria-label="오답 모델">
+                      <option value="same">공통 오답</option>
+                      <option value="a">모델 A</option>
+                      <option value="b">모델 B</option>
+                    </select>
+                    <select id="matrixPart" aria-label="혼동 행렬 단위">
+                      <option value="0">글자</option>
+                      <option value="1">초성</option>
+                      <option value="2">중성</option>
+                      <option value="3">받침</option>
+                    </select>
+                  </div>
+                  <p id="matrixNote"></p>
+                  <table id="errorMatrix" aria-label="자주 틀린 정답과 판정별 오답 수"></table>
+                  <p id="errorPairs"></p>
+                  <button class="action border" id="matrixSave">전체 판정 쌍 저장 · CSV</button>
+                </div>
+              </div>
+            </details>
             <div class="studyBox" id="corpusSample">
               <div class="labLine">
                 <div id="corpusImage"></div>
@@ -800,6 +884,11 @@
             <div id="replayImages" class="labLine"></div>
             <p id="replayNote"></p>
             <div class="studyGrid" id="replayResults"></div>
+            <div id="mixedReplay" hidden>
+              <h3>같은 두 글씨로 혼합 모델 실험</h3>
+              <div class="studyGrid" id="mixedCards"></div>
+              <p id="mixedDelta"></p>
+            </div>
             <p id="replayDelta"></p>
           </div>
         </div>
@@ -1158,6 +1247,8 @@
     <script id="blockWeights" type="application/json" data-weights="src/block-weights.js"></script>
     <script id="realWeights" type="application/json" data-weights="src/real-weights.js"></script>
     <script id="mixedWeights" type="application/json" data-weights="src/mixed-weights.js"></script>
+    <script id="matrixSource" type="application/json" data-src="src/seri-matrices.js"></script>
+    <script src="src/seri-analysis.js"></script>
     <script src="src/corpus.js"></script>
     <script src="src/study.js"></script>
     <script src="src/lab.js"></script>

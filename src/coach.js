@@ -717,21 +717,34 @@ function createCoach({ tasks, redraw, format, custom }) {
   function personalProblem(state) {
     return state.failed ? 'restore' : state.originals.size ? 'corrupt' : state.problem || null;
   }
+  function personalNote() {
+    if (!current.applied) return '';
+    const problem = personalProblem(current);
+    if (!problem || problem === 'restore') return '';
+    if (problem === 'answers') return '임시 판정 · 정답이 여러 개인 글씨를 제외했습니다.';
+    if (problem === 'conflict') return '임시 판정 · 다른 탭과 기록이 달라 이 탭의 기록을 사용했습니다.';
+    if (problem === 'write') return '임시 판정 · 변경 사항이 이 탭에만 적용됐습니다.';
+    const source = current.adapter.count ? '이 탭에 남아 있는 학습 기록으로' : '개인 학습 없이';
+    return '임시 판정 · ' + source + ' 판정했습니다. 내 학습 기록에서 복구하세요.';
+  }
   return {
     get predictionNote() {
-      if (!active || isExample || !current?.applied || !rows) return '';
-      const problem = personalProblem(current);
-      if (!problem || problem === 'restore') return '';
-      if (problem === 'answers') return '임시 판정 · 정답이 여러 개인 글씨를 제외했습니다.';
-      if (problem === 'conflict') return '임시 판정 · 다른 탭과 기록이 달라 이 탭의 기록을 사용했습니다.';
-      if (problem === 'write') return '임시 판정 · 변경 사항이 이 탭에만 적용됐습니다.';
-      const source = current.adapter.count ? '이 탭에 남아 있는 학습 기록으로' : '개인 학습 없이';
-      return '임시 판정 · ' + source + ' 판정했습니다. 내 학습 기록에서 복구하세요.';
+      if (!active || isExample || !current || !rows) return '';
+      const { status, shared } = community.snapshot(current.kind);
+      const warning =
+        status === 'stale'
+          ? shared?.count
+            ? '임시 판정 · 이전 공동 학습 자료를 사용했습니다.'
+            : '임시 판정 · 새 공동 학습 자료가 있는지 확인하지 못했습니다.'
+          : status === 'offline'
+            ? '임시 판정 · 연결 실패로 공동 학습을 적용하지 못했습니다.'
+            : '';
+      return [personalNote(), warning].filter(Boolean).join(' ');
     },
     classify,
     draftAnswer,
     metadata(kind) {
-      const { enabled, shared, revision } = community.snapshot(kind);
+      const { enabled, shared, revision, status, syncedAt } = community.snapshot(kind);
       const state = cache.get(kind);
       const personal = state?.failed || state?.job ? 0 : (state?.adapter.count ?? 0);
       const common = shared?.count ?? 0;
@@ -742,6 +755,8 @@ function createCoach({ tasks, redraw, format, custom }) {
         community_applied: Number(enabled && !!common),
         community_count: common,
         community_revision: revision,
+        community_status: status,
+        community_synced_at: syncedAt,
       };
     },
     retryCommunity: kind => community.retry(kind),

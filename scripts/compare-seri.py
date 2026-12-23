@@ -73,7 +73,31 @@ def benchmark(name):
     return result
 
 
-if len(sys.argv) > 2:
+def export_errors():
+    # 정답과 예측의 조합별로 A, B, 두 모델이 같은 답을 고른 횟수만 공개한다.
+    file = src / 'mixed-weights.js'
+    rounds = []
+    for pair in decode(file):
+        (a, _), (b, _) = map(predict, pair)
+        keys, inverse = np.unique(np.concatenate([truth * 11172 + a, truth * 11172 + b]),
+                                  return_inverse=True)
+        left, right = np.split(inverse, 2)
+        rows = np.column_stack([keys // 11172, keys % 11172,
+                                np.bincount(left, minlength=len(keys)),
+                                np.bincount(right, minlength=len(keys)),
+                                np.bincount(left[a == b], minlength=len(keys))])
+        assert rows.max() < 65536
+        packed = gzip.compress(rows.astype('<u2').tobytes(), compresslevel=6, mtime=0)
+        rounds.append(base64.b64encode(packed).decode('ascii'))
+        print('혼합 모델 오답 집계', len(rounds), len(keys), flush=True)
+    data = {'sha256': hashlib.sha256(file.read_bytes()).hexdigest(), 'rounds': rounds}
+    (src / 'seri-matrices.js').write_text(
+        '// scripts/compare-seri.py --errors\nvar seriMatrices = ' + json.dumps(data, separators=(',', ':')) + ';\n')
+
+
+if sys.argv[2:] == ['--errors']:
+    export_errors()
+elif len(sys.argv) > 2:
     for corpus in sys.argv[2:]:
         (work / (corpus + '.json')).write_text(json.dumps(benchmark(corpus)))
 else:

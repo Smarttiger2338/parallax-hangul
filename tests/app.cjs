@@ -77,6 +77,8 @@ function page(url) {
         community_applied: 1,
         community_count: 1,
         community_revision: 'abcdef',
+        community_status: 'stale',
+        community_synced_at: '2026-12-21T00:50:00.000Z',
       }),
     }),
     capture(blob, name) {
@@ -142,8 +144,13 @@ async function checkExports() {
       assert.equal(field('personal_status'), source === 'handwriting' ? 'read' : 'unused');
       assert.equal(field('community_applied'), source === 'handwriting' ? '1' : '0');
       assert.equal(field('community_revision'), source === 'handwriting' ? 'abcdef' : '');
+      assert.equal(field('community_status'), source === 'handwriting' ? 'stale' : 'unused');
     }
   }
+  const lines = run(
+    "pngCaption({community_status:'stale',community_synced_at:'2026-12-21T00:50:00.000Z',source:'handwriting'},'임시 판정')",
+  );
+  assert.match(lines.join(' '), /이전 자료.*2026-12-21T00:50:00.000Z.*임시 판정/);
   console.log('링크의 모드별 표본 번호와 CSV 실험 조건 확인');
 }
 checkExports().catch(error => {

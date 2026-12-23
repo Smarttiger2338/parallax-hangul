@@ -950,3 +950,86 @@
     width: 44px;
   }
 }
+
+#realErrors {
+  margin-top: 12px;
+  font-variant-numeric: tabular-nums;
+}
+#realErrors summary {
+  font-weight: 650;
+  line-height: 1.6;
+}
+#analysis #errorScope {
+  color: var(--a);
+}
+#realErrors .labLine {
+  gap: 8px;
+  justify-content: space-between;
+  margin: 12px 0;
+}
+#realErrors select {
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+}
+#errorSearch {
+  background: #101f2f;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  padding: 8px;
+  font-size: 16px;
+  min-width: 88px;
+  flex: 1;
+}
+#realErrors .corpusTable td,
+#rankNav {
+  font-size: 13px;
+}
+#realErrors .corpusTable th:first-child {
+  width: auto;
+}
+#rankRows button {
+  color: var(--a);
+  background: #142c32;
+  min-width: 38px;
+}
+#rankRows button:hover {
+  background: #235056;
+}
+#errorMatrix {
+  width: 100%;
+  table-layout: fixed;
+  border-spacing: 3px;
+  text-align: center;
+  font-size: 13px;
+}
+#errorMatrix :is(th, td) {
+  padding: 8px 0;
+  border-radius: 4px;
+}
+#errorMatrix th {
+  color: var(--muted);
+}
+#errorMatrix td {
+  background: rgba(98, 246, 221, var(--shade));
+}
+#analysis #errorPairs {
+  color: var(--a);
+  line-height: 1.9;
+}
+#realErrors .corpusTable td:nth-child(2) {
+  color: var(--a);
+}
+#realErrors .corpusTable td:nth-child(3) {
+  color: var(--b);
+}
+@media (max-width: 440px) {
+  #realErrors .corpusTable :is(th, td),
+  #errorMatrix {
+    font-size: 12px;
+  }
+  #realErrors .labLine {
+    gap: 4px;
+  }
+}

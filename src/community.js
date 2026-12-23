@@ -14,13 +14,23 @@ function createCommunity({ tasks, custom, changed, history }) {
     return !remote || indexMissing || !!state.fileMissing;
   }
 
+  function syncStatus(state) {
+    if (!enabled) return 'off';
+    if (state.error || localOnly(state)) {
+      if (state.revision) return 'stale';
+      return state.error ? 'offline' : 'local';
+    }
+    if (state.busy) return 'syncing';
+    return state.revision ? 'ok' : 'pending';
+  }
+
   function buttonLabel(state) {
     const { busy, error, revision, adapter, progress } = state;
     if (!enabled) return '꺼짐';
     if (localOnly(state)) return '로컬';
     if (progress) return progress;
     if (busy && !revision) return '연결 중';
-    if (error && !revision) return '재시도';
+    if (error) return revision ? '이전 자료' : '재시도';
     return lessonCount(adapter.count);
   }
 
@@ -50,7 +60,9 @@ function createCommunity({ tasks, custom, changed, history }) {
       (kind === 'block' ? '완성형 · 혼합' : tasks[kind].name) + ' · ' + lessonCount(adapter.count);
     get('syncCommunity').disabled = busy || !remote;
     get('applyCommunity').disabled = !remote || (localOnly(current) && !current.revision);
-    get('communityStatus').textContent = statusMessage(current);
+    get('communityStatus').textContent =
+      statusMessage(current) +
+      (current.syncedAt ? ' 마지막 동기화 ' + new Date(current.syncedAt).toLocaleString('ko-KR') : '');
     if (!progressOnly && get('community').open) {
       const list = get('sharedSamples');
       list.replaceChildren();
@@ -133,6 +145,7 @@ function createCommunity({ tasks, custom, changed, history }) {
         state.numbers = records.map(r => r.number);
         if (update && enabled && visible && state === current) changed();
       }
+      state.syncedAt = new Date().toISOString();
       state.error = false;
       state.failures = 0;
     } catch (error) {
@@ -262,6 +275,8 @@ function createCommunity({ tasks, custom, changed, history }) {
       return {
         local: localOnly(state),
         revision: state.revision || '',
+        syncedAt: state.syncedAt || '',
+        status: syncStatus(state),
         shared: state?.revision ? state.adapter : null,
         enabled,
         busy: !!state?.busy,

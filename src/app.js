@@ -447,6 +447,13 @@ function historyColor(row) {
   return row.a < 0.5 ? 'var(--a)' : 'var(--b)';
 }
 
+function updatePredictionNote() {
+  const note = writing && coach.predictionNote;
+  $('predictionNote').hidden = !note;
+  $('predictionNote').textContent = note || '';
+}
+window.addEventListener('communitysync', updatePredictionNote);
+
 function draw() {
   if (!view) return;
   const rows = visibleFrames(),
@@ -476,9 +483,7 @@ function draw() {
       $('quick' + key).textContent = key + '  ' + quickAnswer(p);
     }
   }
-  const note = writing && coach.predictionNote;
-  $('predictionNote').hidden = !note;
-  $('predictionNote').textContent = note || '';
+  updatePredictionNote();
   $('status').dataset.diff = !!current?.diff;
   $('status').textContent = coach.restoreFailed
     ? '복원 실패'
@@ -1040,9 +1045,19 @@ function pngCaption(context, note) {
   const experiment = blockMode ? '완성형 11,172자' : tasks[taskKind()].name + ' · ' + modeLabel();
   const applied = key =>
     context[key + '_applied'] ? '적용 ' + lessonCount(context[key + '_count']) : '미적용';
+  const status = {
+    ok: '연결됨',
+    off: '꺼짐',
+    stale: '이전 자료',
+    offline: '연결 실패',
+    local: '로컬',
+    syncing: '동기화 중',
+    pending: '확인 전',
+  }[context.community_status];
   return [
     experiment + ' · ' + context.model_version,
     '개인 학습 ' + applied('personal') + '  /  공동 학습 ' + applied('community'),
+    status && '공동 학습 ' + status + ' · 마지막 동기화 ' + (context.community_synced_at || '없음'),
     context.source === 'handwriting' ? note : '',
   ].filter(Boolean);
 }
@@ -1107,6 +1122,8 @@ function exportContext() {
           community_applied: 0,
           community_count: 0,
           community_revision: '',
+          community_status: 'unused',
+          community_synced_at: '',
         };
   return {
     experiment_at: experimentTime,
@@ -1377,7 +1394,9 @@ function resumeLoading(fallback) {
     fallback ? null : target,
   ).then(() => {
     // 모드 버튼으로 시작한 이동만 새 항목으로 남긴다. 첫 로딩과 뒤로 가기는 현재 항목을 복구한다.
-    if (url === location.href) syncAddress(!target);
+    if (url !== location.href || $('loadError').open) return;
+    if (!fallback && target && blockMode) return restoreAddress(url);
+    syncAddress(!target);
   });
 }
 $('retry').onclick = () => resumeLoading(false);
@@ -1405,11 +1424,18 @@ async function start() {
   const target = saved ?? initial;
   if (saved || blockMode) await switchTask(target.all, target.syllables, target.mode, target);
   else await train(initial.mode);
-  if (url !== location.href) return;
-  syncAddress(false, blockMode === initial.syllables);
+  restoreAddress(url, blockMode === initial.syllables);
+}
+
+// 링크를 처음 열거나, 다운로드를 재시도하거나, 방문 기록으로 돌아올 때 동일하게 복원한다.
+function restoreAddress(url, keep = true) {
+  if (url !== location.href || $('loadError').open || !view) return;
+  syncAddress(false, keep);
+  if (!keep) return;
   const query = new URL(url).searchParams;
-  if (view && blockMode && query.get('study') === 'corpus') return launchStudy('corpus');
-  if (view && query.has('compare') && query.has('rng')) {
+  const study = query.get('study');
+  if (blockMode && (study === 'corpus' || study === 'errors')) return launchStudy(study);
+  if (query.has('compare') && query.has('rng')) {
     let input;
     try {
       input = comparisonInput(
@@ -1445,8 +1471,7 @@ function followAddress() {
     if (url !== location.href) return;
     for (const modal of document.querySelectorAll('dialog[open]')) modal.close();
     await switchTask(target.all, target.syllables, target.mode, target);
-    if (url === location.href)
-      syncAddress(false, blockMode === target.syllables && (!fragmentOnly || !location.search));
+    restoreAddress(url, blockMode === target.syllables && (!fragmentOnly || !location.search));
   });
 }
 window.addEventListener('popstate', followAddress);

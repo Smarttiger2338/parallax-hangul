@@ -320,6 +320,136 @@ async function checkLegacyLessons(page, origin) {
   assert.equal(result.model, 'block-v3');
   assert.ok(result.personal !== record.coeff);
   assert.ok(result.personal === result.shared);
+  await stroke(page, [0.2, 0.3], [0.6, 0.7]);
+  await page.locator('#teachNow:enabled').waitFor();
+  await page.click('#communityButton');
+  await page.route('**/community/index.json*', r => r.fulfill({ status: 503 }), { times: 1 });
+  await page.click('#syncCommunity');
+  await page.locator('#communityStatus').filter({ hasText: '연결 실패' }).waitFor();
+  assert.match(await page.textContent('#communityStatus'), /마지막 동기화/);
+  await page.click('#community .dismiss');
+  await page.locator('#predictionNote').filter({ hasText: '이전 공동' }).waitFor();
+  await page.click('#export');
+  const [csv] = await Promise.all([page.waitForEvent('download'), page.click('#csv')]);
+  const [header, row] = fs
+    .readFileSync(await csv.path(), 'utf8')
+    .split('\r\n')
+    .map(s => s.split(','));
+  assert.equal(row[header.indexOf('community_status')], 'stale');
+  assert.ok(Date.parse(row[header.indexOf('community_synced_at')]));
+  await page.click('#openAnalysis');
+  await page.click('[data-panel=study]');
+  await page.locator('#fieldCount').filter({ hasText: '모델 버전' }).waitFor();
+  await page.click('#analysis .dismiss');
+  await page.click('#communityButton');
+  await page.click('#syncCommunity');
+  await page.locator('#predictionNote').waitFor({ state: 'hidden' });
+}
+
+async function checkStudyLinks(page, origin) {
+  const url = origin + '/?study=corpus&epoch=36&id=10588#syllables';
+  await page.route('**/mixed-weights.js*', route => route.fulfill({ status: 503 }), { times: 1 });
+  await page.goto(url);
+  await page.click('#retry');
+  await page.locator('#seriRows tr').first().waitFor();
+  assert.equal(page.url(), url);
+  await page.click('#analysis .dismiss');
+  await page.click('#map');
+  await page.goBack();
+  await page.locator('#seriRows tr').first().waitFor();
+  assert.equal(page.url(), url);
+  await page.goForward();
+  await page.locator('#map[aria-pressed=true]').waitFor();
+  assert.ok(await page.isHidden('#analysis'));
+  await page.goBack();
+  await page.click('[data-study=units]');
+  assert.match(await page.textContent('#unitScores'), /한 점수 >99\.9%/);
+  await page.click('[data-study=field]');
+  await page.route('**/seri-matrices.js*', r => r.fulfill({ status: 503 }), { times: 1 });
+  await page.click('#realErrors summary');
+  await page.click('#errorRetry');
+  await page.locator('#errorScope').filter({ hasText: '3,451장' }).waitFor();
+  assert.match(await page.textContent('#errorScope'), /14자/);
+  assert.match(await page.textContent('#errorPairs'), /흥 → 홍 14장/);
+  assert.equal(await page.locator('#errorParts tr').count(), 4);
+  assert.equal(await page.locator('#errorMatrix tr').count(), 6);
+  await page.selectOption('#errorSort', 'weak');
+  await page.click('#rankNext');
+  assert.equal(await page.locator('#rankRows tr').count(), 6);
+  await page.fill('#errorSearch', '흥');
+  assert.match(await page.textContent('#rankRows'), /45 \/ 99.*48 \/ 99/);
+  await page.selectOption('#matrixPart', '2');
+  assert.match(await page.textContent('#errorPairs'), /ㅡ → ㅗ/);
+  await page.click('#errorReset');
+  await page.selectOption('#matrixMetric', 'a');
+  await page.locator('#analysisEpoch').press('Home');
+  await page
+    .locator('#errorScope')
+    .filter({ hasText: /^1회차/ })
+    .waitFor();
+  assert.ok(await page.locator('#analysis').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  const [csv] = await Promise.all([page.waitForEvent('download'), page.click('#matrixSave')]);
+  assert.match(fs.readFileSync(await csv.path(), 'utf8'), /block-v3,1,가,/);
+  await page.click('#analysis .dismiss');
+  await page.goto(origin + '/?study=errors&epoch=36#syllables');
+  await page.locator('#errorScope').filter({ hasText: '3,451장' }).waitFor();
+  assert.ok(await page.isVisible('#rankRows'));
+}
+
+async function checkPairReplay(page, origin) {
+  const {
+    blocks,
+    blockAtlas,
+    createFeedback,
+    runPair,
+    experimentScores,
+  } = require('../../scripts/models.cjs');
+  const encoder = createFeedback('block', blocks.labels);
+  const input = {
+    kind: 'block',
+    label: '가',
+    train: encoder.encode(blocks.image(0, 0)),
+    test: encoder.encode(blocks.image(0, 1)),
+  };
+  const calculate = corpus =>
+    runPair({ classify: blockAtlas(corpus).classify, labels: blocks.labels }, input).rows;
+  const old = calculate('block'),
+    mixed = calculate('mixed');
+  const file = {
+    format: 'parallax-study-v1',
+    type: 'pair',
+    version: 'block-v2',
+    epoch: 9,
+    input,
+    scores: experimentScores('pair', old),
+  };
+  await page.goto(origin + '/?study=corpus&epoch=36#syllables');
+  await page.click('[data-study=pair]');
+  const load = () =>
+    page.setInputFiles('#studyFile', {
+      name: 'pair.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(file)),
+    });
+  await page.route('**/block-weights.js*', r => r.fulfill({ status: 503 }), { times: 1 });
+  await load();
+  await page.locator('#fileMessage').filter({ hasText: '다시 선택' }).waitFor();
+  await load();
+  await page.locator('#replayNote').filter({ hasText: '36회 결과 일치' }).waitFor();
+  for (const at of [8, 35]) {
+    if (at === 35) await page.locator('#analysisEpoch').press('End');
+    for (const [id, rows] of [
+      ['replayResults', old],
+      ['mixedCards', mixed],
+    ])
+      assert.deepEqual(
+        await page.locator('#' + id + ' strong').allTextContents(),
+        [0, 1].map(i => rows[at][i].label + ' → ' + rows[at][i + 2].label),
+      );
+  }
+  assert.ok(await page.isHidden('#pairOutput'));
+  assert.ok(await page.locator('#analysis').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await page.click('#analysis .dismiss');
 }
 
 async function run() {
@@ -419,6 +549,8 @@ async function run() {
     await page.setViewportSize({ width: 320, height: 650 });
     await checkStudy(page, origin);
     await checkCorpus(page, origin);
+    await checkStudyLinks(page, origin);
+    await checkPairReplay(page, origin);
     await checkLegacyLessons(page, origin);
     assert.deepEqual(errors, []);
     console.log(

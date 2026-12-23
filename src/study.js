@@ -51,6 +51,11 @@ function createStudy() {
     $('fieldResults').replaceChildren();
     $('fieldDiff').textContent = '';
     if (!stats) return;
+    if (stats.mismatch) {
+      $('fieldCount').textContent =
+        '공개 평가의 모델 버전이 현재 혼합 모델과 달라요. 페이지를 새로고침한 뒤 집계를 다시 확인하세요.';
+      return;
+    }
     if (stats.error) {
       $('fieldCount').textContent = '집계를 가져오지 못했어요. 사이트 연결을 확인하세요.';
       return;
@@ -84,8 +89,11 @@ function createStudy() {
       });
       if (!response.ok) throw Error();
       const { model, evaluation: data } = (await response.json()).modes[kind];
-      if (kind === 'block' && model !== blockModelId) throw Error('Model');
       if (request !== controller) return;
+      if (kind === 'block' && model !== blockModelId) {
+        stats = { mismatch: true };
+        return;
+      }
       if (!Number.isInteger(data.count) || data.rounds.length !== 36) throw Error();
       stats = data;
     } catch {
@@ -174,7 +182,7 @@ function createStudy() {
         return studyCard(
           id + ' · 활성값 ' + values[unit].toFixed(3),
           top.label + ' → ' + after.label,
-          top.label + ' 점수 ' + percent(top.score) + ' → ' + percent(after.score),
+          top.label + ' 점수 ' + scoreText(top.score) + ' → ' + scoreText(after.score),
         );
       }),
     );
@@ -428,7 +436,12 @@ function createStudy() {
         })
         .join(' / ') + ' · 한 글씨의 36회 기록입니다. 전체 정답률과는 달라요.';
   }
-  let replay, sessionKey;
+  let replay, sessionKey, legacyRequest;
+  function cancelLegacy() {
+    legacyRequest?.abort();
+    legacyRequest = null;
+    $('readStudy').disabled = running;
+  }
   function modelKey() {
     return kind === 'block' ? blockModelId : kind + '-' + trainingKey(config, kind);
   }
@@ -442,15 +455,18 @@ function createStudy() {
       tab === 'pair'
         ? '저장하는 JSON에 두 글씨의 픽셀과 정답, 36회 결과가 포함됩니다. 파일을 전달하면 상대방도 글씨를 볼 수 있어요. 같은 모드와 학습 설정에서 재현하세요.'
         : '링크는 글자와 시드, 회차만 담습니다. JSON 파일로는 36회 결과가 일치하는지도 확인할 수 있어요.';
+    if (tab === 'pair' && kind === 'block')
+      $('fileHint').textContent += ' 이전 합성 모델 파일은 원래 모델을 불러와 혼합 모델과 비교합니다.';
     $('raceLink').hidden = tab !== 'race';
     $('saveStudy').disabled = $('raceLink').disabled = !current() || (running && tab === 'race');
-    $('readStudy').disabled = running;
+    $('readStudy').disabled = running || !!legacyRequest;
     $('replayBox').hidden = replay?.type !== tab;
     if (replay?.type !== tab) return;
-    const { result, matched } = replay;
+    const { result, matched, mixed } = replay;
     const { input, rows, samples } = result;
     $('replayTitle').textContent =
-      '파일 · ' + (tab === 'race' ? input.letters + ' · 시드 ' + input.seed : input.label);
+      (mixed ? '합성 모델 파일 · ' : '파일 · ') +
+      (tab === 'race' ? input.letters + ' · 시드 ' + input.seed : input.label);
     $('replayNote').textContent =
       (matched ? '36회 결과 일치' : '저장된 결과와 차이가 있습니다. 다시 계산한 수치를 표시합니다.') +
       ' · ' +
@@ -484,6 +500,25 @@ function createStudy() {
       }
     }
     $('replayResults').replaceChildren(...cards);
+    $('mixedReplay').hidden = !mixed;
+    if (mixed) {
+      $('mixedCards').replaceChildren(
+        ...['A', 'B'].map((title, i) => {
+          const before = mixed.rows[at][i],
+            after = mixed.rows[at][i + 2];
+          return studyCard(
+            title + ' · ' + delta(before.score, after.score),
+            before.label + ' → ' + after.label,
+            scoreText(before.score) + ' → ' + scoreText(after.score),
+          );
+        }),
+      );
+      $('mixedDelta').textContent =
+        '학습 후 정답 점수 차이 (혼합 − 합성)　' +
+        ['A', 'B']
+          .map((name, i) => name + ' ' + delta(rows[at][i + 2].score, mixed.rows[at][i + 2].score))
+          .join(' / ');
+    }
     const own = current();
     const same =
       own && (tab === 'race' ? input.letters === own.input.letters : input.label === own.input.label);
@@ -531,11 +566,39 @@ function createStudy() {
     sharing();
   };
   $('readStudy').onclick = () => $('studyFile').click();
-  function finishReplay(file, result) {
-    replay = { type: file.type, matched: matchesExperiment(file.type, result.rows, file.scores), result };
+  function finishReplay(file, result, mixed) {
+    replay = {
+      type: file.type,
+      matched: matchesExperiment(file.type, result.rows, file.scores),
+      result,
+      mixed,
+    };
     if (tab === file.type && $('analysis').open && !$('study').hidden) {
       jump(file.epoch - 1);
       $('fileMessage').textContent = '파일 조건으로 다시 계산했습니다.';
+    }
+  }
+  async function replayLegacy(file, input) {
+    const mixed = runPair(tasks.block, input);
+    const controller = (legacyRequest = new AbortController());
+    const timeout = setTimeout(() => controller.abort('timeout'), 120000);
+    const message = $('fileMessage');
+    $('readStudy').disabled = true;
+    message.textContent = '합성 모델을 불러오는 중…';
+    try {
+      const atlas = await corpus.synthetic(controller.signal, (loaded, total) => {
+        if (legacyRequest === controller && total)
+          message.textContent = '합성 모델 불러오는 중 · ' + Math.round((loaded * 100) / total) + '%';
+      });
+      if (legacyRequest !== controller || !$('analysis').open) return;
+      const old = runPair({ ...tasks.block, classify: atlas.classify }, input);
+      finishReplay(file, old, mixed);
+    } catch {
+      if (legacyRequest === controller)
+        message.textContent = '합성 모델을 불러오지 못했습니다. 연결을 확인하고 파일을 다시 선택하세요.';
+    } finally {
+      clearTimeout(timeout);
+      if (legacyRequest === controller) cancelLegacy();
     }
   }
   $('studyFile').onchange = async event => {
@@ -555,6 +618,10 @@ function createStudy() {
       if (f.type !== tab || f.input.kind !== kind) {
         message.textContent = '파일을 만든 글자 모드와 실험 종류를 선택한 뒤 다시 불러오세요.';
         return;
+      }
+      if (tab === 'pair' && kind === 'block' && f.version === 'block-v2') {
+        const { label, train, test } = f.input;
+        return await replayLegacy(f, { kind, label, train, test });
       }
       if (f.version !== version(tab)) {
         message.textContent = '모델 버전 또는 학습 설정이 달라요. 저장할 때와 같은 설정에서 열어 주세요.';
@@ -581,6 +648,7 @@ function createStudy() {
     sharing();
   }
   function choose(next) {
+    if (next !== tab) cancelLegacy();
     tab = next;
     $('fileMessage').textContent = '';
     $('studyURL').hidden = true;
@@ -614,8 +682,12 @@ function createStudy() {
     } else update();
   }
   function launch(input) {
-    if (input === 'corpus' || input === 'drawing') {
+    if (input === 'corpus' || input === 'drawing' || input === 'errors') {
       choose('field');
+      if (input === 'errors') {
+        $('realErrors').open = true;
+        $('realErrors').querySelector('summary').scrollIntoView({ block: 'center' });
+      }
       if (input === 'drawing') $('corpusSample').scrollIntoView({ block: 'center' });
       return;
     }
@@ -628,6 +700,7 @@ function createStudy() {
     render,
     launch,
     close() {
+      cancelLegacy();
       corpus.close();
       request?.abort();
       stats = request = null;

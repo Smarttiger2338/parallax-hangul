@@ -45,3 +45,52 @@ for (const key of ['block', 'real', 'mixed']) {
     }
   console.log(key, last.all, last.synthetic);
 }
+
+// 공개하는 집계만으로 매 회차의 실제 정답 수와 불일치 수를 독립적으로 복원한다.
+const { gunzipSync } = require('node:zlib');
+const { seriLetters, seriConfusions } = Function(
+  fs.readFileSync('src/seri-analysis.js', 'utf8') + '\nreturn {seriLetters,seriConfusions}',
+)();
+const matrices = JSON.parse(
+  fs.readFileSync('src/seri-matrices.js', 'utf8').match(/var seriMatrices = (.+);/)[1],
+);
+assert.equal(matrices.sha256, data.mixed.sha256);
+assert.equal(matrices.rounds.length, 36);
+for (const [at, raw] of matrices.rounds.entries()) {
+  const letters = seriLetters(gunzipSync(Buffer.from(raw, 'base64')), blocks.labels);
+  assert.equal(letters.length, 520);
+  for (const row of letters) {
+    assert.equal(
+      row.n,
+      row.pairs.reduce((total, r) => total + r.b, 0),
+    );
+    assert.ok(row.n > 0);
+  }
+  for (const key of ['all', 'open', 'closed']) {
+    const scope = letters.filter(
+      r => key === 'all' || (blocks.index(r.truth) % 28 === 0) === (key === 'open'),
+    );
+    const n = scope.reduce((s, r) => s + r.n, 0);
+    const [a, b, diff] = data.mixed.rounds[at][key];
+    assert.equal(n, counts[key]);
+    const groups = seriConfusions(scope, blocks);
+    assert.deepEqual(
+      [groups[0].a, groups[0].b, groups[0].same],
+      [
+        n - a,
+        n - b,
+        n - diff - scope.reduce((s, r) => s + (r.pairs.find(p => p.guess === r.truth)?.same || 0), 0),
+      ],
+    );
+    for (const g of groups.slice(1)) for (const k of ['a', 'b', 'same']) assert.ok(g[k] <= groups[0][k]);
+    if (key === 'all' && at === 35) {
+      assert.equal(groups[0].same, 3451);
+      assert.equal(groups[0].pairs.get('흥홍').same, 14);
+      assert.equal(letters.filter(r => Math.max(r.a, r.b) < r.n * 0.6).length, 14);
+      console.log(
+        '실제 손글씨 오답',
+        groups.map(({ name, a, b, same }) => [name, a, b, same]),
+      );
+    }
+  }
+}

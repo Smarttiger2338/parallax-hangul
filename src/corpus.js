@@ -5,6 +5,7 @@ function createCorpusComparison(jump) {
   const alternatives = keys.filter(k => k !== defaultCorpus);
   const colors = ['#b7bef9', '#ffba72', '#62f6dd'];
   const weights = new Map();
+  const errors = createSeriAnalysis();
   let at = 35,
     source,
     active;
@@ -142,6 +143,15 @@ function createCorpusComparison(jump) {
       source && bytes ? '추가 모델 ' + (bytes / 1000000).toFixed(1) + ' MB를 한 번 내려받습니다.' : '';
   }
 
+  async function getWeights(key, signal, progress) {
+    if (!weights.has(key)) {
+      const pair = await loadCheckpoints(signal, progress, $(key + 'Weights'));
+      signal.throwIfAborted();
+      weights.set(key, pair);
+    }
+    return weights.get(key);
+  }
+
   $('corpusLoad').onclick = async () => {
     if (active) {
       active.abort();
@@ -161,10 +171,8 @@ function createCorpusComparison(jump) {
         };
         progress(0, 0);
         timeout = setTimeout(() => controller.abort('timeout'), 120000);
-        const pair = await loadCheckpoints(signal, progress, $(key + 'Weights'));
+        await getWeights(key, signal, progress);
         clearTimeout(timeout);
-        signal.throwIfAborted();
-        weights.set(key, pair);
       }
       showAnswers();
     } catch {
@@ -186,14 +194,21 @@ function createCorpusComparison(jump) {
     chooseView('write');
   };
   return {
+    async synthetic(signal, progress) {
+      active?.abort();
+      const checkpoints = await getWeights('block', signal, progress);
+      signal.throwIfAborted();
+      return createBlockAtlas(blocks, checkpoints);
+    },
     render(epoch, image, name) {
       at = epoch;
+      errors.render(at);
       summary();
       if (source !== image) {
         source = image;
         $('corpusImage').replaceChildren(...(image ? [lessonPreview(image)] : []));
-        if (!active) describeDownload();
       }
+      if (!active) describeDownload();
       $('corpusName').textContent = image ? name : '한 글자를 써 보세요';
       showAnswers();
     },
