@@ -256,10 +256,20 @@ async function checkStudy(page, origin) {
       assert.equal(await page.inputValue('#raceLetters'), data.input.letters);
       assert.ok(await page.isHidden('#raceOutput'));
       assert.ok(await page.isDisabled('#raceLink'));
-      await page.evaluate(() => {
+      // 학습 완료 메시지를 받기 전에 같은 이벤트에서 탭을 왕복한다.
+      const pending = await page.evaluate(() => {
         document.querySelector('#raceForm').requestSubmit();
+        document.querySelector('[data-study=pair]').click();
+        document.querySelector('[data-study=race]').click();
+        const url = location.href;
         document.querySelector('#stopRace').click();
+        return url;
       });
+      const draft = new URL(pending).searchParams;
+      assert.equal(draft.get('study'), 'race');
+      assert.equal(draft.get('draft'), data.input.letters);
+      assert.equal(draft.get('rng'), '18');
+      assert.ok(!draft.has('compare'));
       assert.match(await page.textContent('#raceStatus'), /중단/);
       assert.ok(await page.isHidden('#stopRace'));
       assert.ok(await page.isEnabled('#raceForm button'));
@@ -613,7 +623,10 @@ async function checkStudyLinks(page, origin) {
   await page.locator('#analysisEpoch').press('Home');
   assert.equal(await page.inputValue('#corpusInput'), 'original');
   await page.locator('#analysisEpoch').press('End');
-  await page.selectOption('#corpusInput', 'changed');
+  await page.click('[data-panel=heat]');
+  await page.click('#compareDrawing');
+  assert.equal(await page.inputValue('#corpusInput'), 'changed');
+  assert.ok(!new URL(page.url()).searchParams.has('input'));
   assert.match(await mixed.textContent(), /힌13\.5%힌69\.1%/);
   await page.click('[data-study=units]');
   assert.equal(await page.inputValue('#unitInput'), 'changed');
@@ -676,6 +689,11 @@ async function checkStudyLinks(page, origin) {
   assert.match(await page.locator('#changeRows tr').first().textContent(), /^즉.*-11장/);
   await page.click('#changeNext');
   assert.match(await page.textContent('#changeCount'), /9~16/);
+  assert.equal(new URL(page.url()).searchParams.get('changePage'), '2');
+  await page.reload();
+  await page.locator('#changeCount').filter({ hasText: '9~16' }).waitFor();
+  await page.locator('#errorScope').filter({ hasText: '3,351장' }).waitFor();
+  assert.equal(await page.inputValue('#changeFilter'), 'down');
   const [changes] = await Promise.all([page.waitForEvent('download'), page.click('#changeSave')]);
   const changeRows = fs
     .readFileSync(await changes.path(), 'utf8')
@@ -684,9 +702,22 @@ async function checkStudyLinks(page, origin) {
     .slice(1);
   assert.equal(changeRows.length, 180);
   assert.ok(changeRows.every(r => Number(r.split(',')[8]) < 0));
+  await page.fill('#changeSearch', '가나');
+  assert.match(await page.textContent('#changeCount'), /완성형 한 글자/);
+  assert.ok(await page.isDisabled('#errorShare'));
+  assert.ok(await page.isDisabled('#changeSave'));
+  await page.fill('#errorSearch', '두글자');
+  await page.fill('#changeSearch', '즉');
+  assert.ok(await page.isDisabled('#errorShare'));
+  await page.fill('#changeSearch', '가나');
+  await page.click('#errorReset');
+  assert.ok(await page.isDisabled('#errorShare'));
+  assert.ok(!new URL(page.url()).searchParams.has('changePage'));
+  assert.ok(!new URL(page.url()).searchParams.has('target'));
   await page.selectOption('#changeBase', '5');
   await page.fill('#changeSearch', '밀');
   assert.match(await page.textContent('#changeRows'), /밀.*-7장/);
+  assert.ok(await page.isEnabled('#errorShare'));
   const changeURL = new URL(page.url()).searchParams;
   assert.equal(changeURL.get('changes'), '1');
   assert.equal(changeURL.get('target'), '밀');
@@ -1004,12 +1035,37 @@ async function run() {
     assert.match(await page.textContent('#heatNote'), /^각/);
     assert.ok(await page.isHidden('#returnSource'));
     await page.click('[data-panel="mistakes"]');
+    assert.match(await page.textContent('#mistakeName'), /^정답 굃/);
+    await page.selectOption('#mistakeKind', '4');
+    await page.click('#nextMistake');
+    const selected = await page.textContent('#mistakeName');
+    const position = await page.textContent('#mistakeCount');
+    await page.reload();
+    await page.locator('#mistakeKind').waitFor();
+    assert.equal(await page.inputValue('#mistakeKind'), '4');
+    assert.match(position, /2 \/ 55개/);
+    assert.match(selected, /^정답 듙/);
+    assert.equal(await page.textContent('#mistakeName'), selected);
+    assert.equal(await page.textContent('#mistakeCount'), position);
+    await page.selectOption('#mistakePair', '2');
+    const preview = await page.textContent('#mistakeName');
+    await page.reload();
+    await page.locator('#mistakePair').waitFor();
+    assert.equal(await page.inputValue('#mistakePair'), '2');
+    assert.equal(await page.textContent('#mistakeName'), preview);
+    await page.click('[data-panel=heat]');
+    assert.match(await page.textContent('#heatNote'), /^듙/);
+    await page.click('[data-panel=mistakes]');
+    await page.selectOption('#mistakeKind', 'all');
     await page.click('#openHeat');
-    assert.match(await page.textContent('#heatNote'), /^굃/);
+    assert.ok((await page.textContent('#heatNote')).startsWith(preview.slice(3)));
     await page.click('[data-panel=study]');
     await page.click('[data-study=units]');
     await page.reload();
-    await page.locator('#unitName').filter({ hasText: '굃' }).waitFor();
+    await page
+      .locator('#unitName')
+      .filter({ hasText: preview.slice(3) })
+      .waitFor();
     await page.click('[data-panel=heat]');
     await page.click('#returnSource');
     assert.match(await page.textContent('#heatNote'), /^각/);

@@ -159,6 +159,20 @@ def export_errors():
         '// scripts/compare-seri.py --errors\nvar seriMatrices = ' + json.dumps(data, separators=(',', ':')) + ';\n')
 
 
+def reference_counts(actual):
+    # 화면용 표의 글자별 마스크와 독립적으로 정답을 맞힌 표본의 라벨을 센다.
+    header = ['letter', 'samples']
+    columns = [np.bincount(truth, minlength=11172)]
+    for model in ('previous', 'control', 'mixed'):
+        for metric, correct in zip(('A', 'B', 'ensemble'), actual[model]):
+            header.append(model + '_' + metric)
+            columns.append(np.bincount(truth[correct], minlength=11172))
+    lines = ['\t'.join(header)]
+    for i in classes:
+        lines.append('\t'.join([chr(0xac00 + i), *(str(col[i]) for col in columns)]))
+    return ('\n'.join(lines) + '\n').encode('utf-8')
+
+
 def compare_training():
     # 정제 전 모델의 취약 집합은 사후 분석용이다. 학습 스크립트에는 전달하지 않는다.
     files = {'previous': src / 'previous-weights.js', 'control': work / 'control.js',
@@ -199,6 +213,9 @@ def compare_training():
         variants.append(scores(data, synthetic))
     total = {key: np.concatenate([v[key] for v in variants], axis=1) for key in pairs}
     output['variants'] = {'n': len(synthetic) * len(variants), **counts(total, slice(None))}
+    reference = reference_counts(actual)
+    output['referenceSha256'] = hashlib.sha256(reference).hexdigest()
+    (src.parent / 'docs/letter-reference.tsv').write_bytes(reference)
     (src.parent / 'docs/augmentation.json').write_text(
         json.dumps(output, ensure_ascii=False, indent=2) + '\n')
     (src / 'letter-results.js').write_text(

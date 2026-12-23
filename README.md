@@ -63,7 +63,7 @@ PARALLAX는 이 차이를 36회에 걸쳐 기록한다. 점을 하나 고르면 
 
 ## 같은 오답을 낸 이유 살펴보기
 
-[36회차의 ‘듙’](https://smarttiger2338.github.io/parallax-hangul/?epoch=36&id=2265#syllables)을 두 모델 모두 ‘듈’으로 읽는다. 상단 **판정 분석 → 오답 분석**에서 **같은 오답**을 고르면 이런 글자 55개를 모아 볼 수 있다. 회차 번호를 누르면 그 시점의 3D 궤적으로 이동한다.
+[36회차의 ‘듙’](https://smarttiger2338.github.io/parallax-hangul/?epoch=36&id=2265#syllables)을 두 모델 모두 ‘듈’으로 읽는다. 상단 **판정 분석 → 오답 분석**에서 [같은 오답](https://smarttiger2338.github.io/parallax-hangul/?study=mistakes&epoch=36&id=2265&mistake=4#syllables)을 고르면 이런 글자 55개를 모아 볼 수 있다. 회차 번호를 누르면 그 시점의 3D 궤적으로 이동한다.
 
 분석창에서 바로 **히트맵 · 변형**을 누르면 처음 보던 글자가 열린다. 목록에 표시된 오답을 분석하려면 **히트맵 보기**를 누른다.
 

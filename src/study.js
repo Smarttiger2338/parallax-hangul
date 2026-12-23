@@ -746,7 +746,7 @@ function createStudy(withSample) {
       tab === 'pair' ||
       tab === 'units' ||
       tab === 'field' ||
-      (tab === 'race' && (!race || raceChanged()) && !running)
+      (tab === 'race' && (running || !race || raceChanged()))
     ) {
       const url = new URL(experimentURL());
       url.searchParams.set('study', tab);
@@ -775,7 +775,7 @@ function createStudy(withSample) {
       }
       return syncErrorAddress(url.href);
     }
-    if (tab === 'race' && race && !raceChanged() && !running) syncErrorAddress(raceAddress().href);
+    if (tab === 'race') syncErrorAddress(raceAddress().href);
   }
   $('raceLink').onclick = async () => {
     if (!race || running || raceChanged()) return;
@@ -1000,8 +1000,11 @@ function createStudy(withSample) {
   }
   function launch(input) {
     const query = new URLSearchParams(location.search);
-    if (transformed && input !== 'drawing' && query.get('input') === 'original') {
-      $('unitInput').value = $('corpusInput').value = 'original';
+    if (transformed) {
+      // 히트맵의 비교 버튼은 지금 표시한 변형본을 보낸다.
+      const choice = input !== 'drawing' && query.get('input') === 'original' ? 'original' : 'changed';
+      if ($('unitInput').value !== choice) unit = null;
+      $('unitInput').value = $('corpusInput').value = choice;
     }
     if (['units', 'pair', 'field', 'race'].includes(input)) {
       if (input === 'units') {

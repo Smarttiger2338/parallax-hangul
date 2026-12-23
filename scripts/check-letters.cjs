@@ -1,6 +1,7 @@
 // 모델별 합계만 맞고 글자별 수치가 바뀐 경우도 검사한다.
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { gunzipSync } = require('node:zlib');
 const report = require('../docs/augmentation.json');
@@ -15,6 +16,25 @@ function readResults(text) {
 const { rows, sha256 } = readResults(fs.readFileSync(file, 'utf8'));
 assert.deepEqual(sha256, report.sha256);
 assert.equal(rows.length, 520);
+const models = ['previous', 'control', 'mixed'];
+const metrics = ['A', 'B', 'ensemble'];
+const reference = fs.readFileSync('docs/letter-reference.tsv', 'utf8').replaceAll('\r\n', '\n');
+assert.equal(createHash('sha256').update(reference).digest('hex'), report.referenceSha256);
+const [header, ...records] = reference.trimEnd().split('\n');
+const columns = [
+  'letter',
+  'samples',
+  ...models.flatMap(model => metrics.map(metric => model + '_' + metric)),
+];
+assert.deepEqual(header.split('\t'), columns);
+assert.equal(records.length, rows.length);
+for (const [i, line] of records.entries()) {
+  const fields = line.split('\t');
+  assert.equal(fields.length, columns.length);
+  for (const [j, value] of fields.entries()) {
+    assert.equal(String(rows[i][j]), value, fields[0] + ' · ' + columns[j] + ' 집계 불일치');
+  }
+}
 const matrix = JSON.parse(
   fs.readFileSync('src/seri-matrices.js', 'utf8').match(/var seriMatrices = (.+);/)[1],
 );
@@ -34,7 +54,7 @@ for (const [i, r] of rows.entries()) {
 }
 const sum = i => rows.reduce((s, r) => s + r[i], 0);
 assert.equal(sum(1), report.real.n);
-for (const [i, key] of ['previous', 'control', 'mixed'].entries()) {
+for (const [i, key] of models.entries()) {
   assert.deepEqual(
     [2, 3, 4].map(k => sum(i * 3 + k)),
     report.real[key],

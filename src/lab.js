@@ -25,7 +25,7 @@ function setupAnalysis() {
       resetShape(query);
       transformed = Object.values(shape).some(Boolean) ? transformInk(source, shape) : null;
     }
-    if (['heat', 'mistakes', 'effects'].includes(input)) return show(input);
+    if (['heat', 'mistakes', 'effects'].includes(input)) return show(input, query);
     show('study');
     study.launch(input);
   }
@@ -108,7 +108,14 @@ function setupAnalysis() {
       }),
     );
   }
-  function mistakes() {
+  function mistakes(query) {
+    if (query) {
+      const preview = query.get('preview');
+      if (preview && /^\d+$/.test(preview)) selected = Number(preview);
+      const kind = $('mistakeKind');
+      kind.value = query.get('mistake') || 'all';
+      if (kind.selectedIndex < 0) kind.value = 'all';
+    }
     showAccuracy();
     $('mistakeFilters').hidden = !isMulticlass;
     $('mistakeNote').textContent = isMulticlass
@@ -116,7 +123,7 @@ function setupAnalysis() {
       : 'ㅁ과 ㅇ 사이의 경계 표본에는 정답이 없습니다. 두 모델의 답이 갈린 그림만 봅니다.';
     if (blockMode) $('mistakeNote').textContent += ' 초성·중성·받침별로 묶었으며 · 표시는 받침 없음입니다.';
     if (!isMulticlass) return choose(frames[at].diff);
-    const keep = pairs?.[$('mistakePair').selectedIndex]?.[0];
+    const keep = query ? query.get('confusion') : pairs?.[$('mistakePair').selectedIndex]?.[0];
     const group = mistakeList(view, at, $('mistakeKind').value);
     pairs = [['모든 혼동 쌍', group.ids], ...group.pairs];
     const menu = $('mistakePair');
@@ -133,8 +140,12 @@ function setupAnalysis() {
   $('mistakeKind').onchange = () => {
     pairs = null;
     mistakes();
+    syncPanel();
   };
-  $('mistakePair').onchange = ev => choose(pairs[ev.target.value][1]);
+  $('mistakePair').onchange = ev => {
+    choose(pairs[ev.target.value][1]);
+    syncPanel();
+  };
   for (const [id, step] of [
     ['prevMistake', -1],
     ['nextMistake', 1],
@@ -223,6 +234,16 @@ function setupAnalysis() {
     const url = new URL(experimentURL());
     url.searchParams.set('study', panel);
     url.searchParams.set('epoch', at + 1);
+    if (panel === 'mistakes') {
+      // 목록에서 미리 보는 글자와 히트맵에 직접 보낸 글자는 다를 수 있다.
+      const q = url.searchParams;
+      if (selected != null) q.set('preview', selected);
+      if (isMulticlass) {
+        if ($('mistakeKind').value !== 'all') q.set('mistake', $('mistakeKind').value);
+        const index = $('mistakePair').selectedIndex;
+        if (index > 0) q.set('confusion', pairs[index][0]);
+      }
+    }
     syncErrorAddress(withSample(url).href);
   }
   $('shapeReset').onclick = () => {
@@ -738,7 +759,7 @@ function setupAnalysis() {
       $('testProgress').textContent = detail.text;
   });
 
-  function update() {
+  function update(query) {
     clearTimeout(timer);
     $('analysisScope').textContent =
       panel === 'mistakes' && isMulticlass
@@ -749,7 +770,7 @@ function setupAnalysis() {
             ? '자모'
             : 'ㅁ · ㅇ';
     $('analysisRound').textContent = at + 1 + '회차';
-    if (panel === 'mistakes') mistakes();
+    if (panel === 'mistakes') mistakes(query);
     if (panel === 'heat') heat();
     if (panel === 'effects') effects();
     if (panel === 'study') {
@@ -757,7 +778,7 @@ function setupAnalysis() {
       study.render(at, source, sourceName, transformed);
     }
   }
-  function show(next) {
+  function show(next, query) {
     panel = next;
     for (const b of tabs) {
       const active = b.dataset.panel === panel;
@@ -765,7 +786,7 @@ function setupAnalysis() {
       $(b.dataset.panel).hidden = !active;
     }
     modal.scrollTop = 0;
-    update();
+    update(query);
   }
   tabs.forEach(
     b =>
