@@ -170,15 +170,18 @@ function setupAnalysis() {
     ctx.globalAlpha = 1;
   }
   function difference(x) {
+    if (x && Math.abs(x) < 0.0005) return '0.05%p 미만 ' + (x > 0 ? '증가' : '감소');
     return (x > 0 ? '+' : '') + (100 * x).toFixed(1) + '%p';
   }
   function heat() {
     clearTimeout(timer);
-    const restoring = useHandwriting && coach.restoring;
+    const restoring = useHandwriting && (coach.restoring || coach.restoreFailed);
     $('heatBody').hidden = !source || restoring;
     $('heatDraw').hidden = !!source || restoring;
     if (restoring) {
-      $('heatNote').textContent = '학습 기록 복원 중 · 복원이 끝나면 다시 계산합니다.';
+      $('heatNote').textContent = coach.restoreFailed
+        ? '학습 기록 복원 실패 · 내 학습 기록에서 다시 시도하세요.'
+        : '학습 기록 복원 중 · 복원이 끝나면 다시 계산합니다.';
       return;
     }
     if (!source) {
@@ -263,6 +266,7 @@ function setupAnalysis() {
     evaluation,
     storedTests,
     damaged = false,
+    restoreFailed = false,
     waiting = false;
   const message = text => {
     $('testMessage').textContent = text;
@@ -408,13 +412,17 @@ function setupAnalysis() {
           ? '공동 학습 기록 확인 중'
           : '');
     const issue = models.personalProblem;
+    restoreFailed = issue === 'restore';
+    if (restoreFailed) waiting = '학습 기록 복원 실패';
     $('personalWarning').hidden = !issue;
-    $('personalWarning').textContent = !issue
-      ? ''
-      : (issue === 'corrupt' || issue === 'read' || issue === 'answers' || issue === 'restore'
-          ? '개인 학습 기록을 모두 읽지 못해 학습한 글씨가 평가에 포함될 수 있습니다.'
-          : '이 탭의 개인 학습 기록이 저장된 내용과 다릅니다.') +
-        ' 내 학습 기록에서 확인할 때까지 임시 결과로 표시합니다.';
+    $('personalWarning').textContent = restoreFailed
+      ? '개인 학습 기록을 적용하지 못해 평가를 중단했습니다. 직접 그리기에서 내 학습 기록을 열어 다시 시도하세요.'
+      : !issue
+        ? ''
+        : (issue === 'corrupt' || issue === 'read' || issue === 'answers'
+            ? '개인 학습 기록을 모두 읽지 못해 학습한 글씨가 평가에 포함될 수 있습니다.'
+            : '이 탭의 개인 학습 기록이 저장된 내용과 다릅니다.') +
+          ' 내 학습 기록에서 확인할 때까지 임시 결과로 표시합니다.';
     $('testConnection').hidden = !error;
     $('retryCommunity').disabled = !!busy;
     $('testWarning').textContent = !error
@@ -544,9 +552,9 @@ function setupAnalysis() {
     clearTimeout(timer);
     const table = $('testTable');
     if (waiting) {
-      table.setAttribute('aria-busy', 'true');
+      table.setAttribute('aria-busy', String(!restoreFailed));
       $('testProgress').textContent = waiting;
-      $('testSummary').textContent = '학습에 쓴 글씨를 확인하고 있습니다.';
+      $('testSummary').textContent = restoreFailed ? '평가 중단' : '학습에 쓴 글씨를 확인하고 있습니다.';
       $('testResults').replaceChildren();
       return;
     }
@@ -607,7 +615,7 @@ function setupAnalysis() {
   window.addEventListener('communitysync', refreshAnalysis);
   window.addEventListener('lessonsync', refreshAnalysis);
   window.addEventListener('communityprogress', ({ detail }) => {
-    if (modal.open && panel === 'effects' && detail.kind === taskKind()) {
+    if (!restoreFailed && modal.open && panel === 'effects' && detail.kind === taskKind()) {
       waiting = '공동 학습 적용 중 ' + detail.text;
       if (detail.done === 0) {
         $('addTest').hidden = true;

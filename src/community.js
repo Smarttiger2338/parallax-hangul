@@ -3,24 +3,31 @@ function createCommunity({ tasks, custom, changed, history }) {
   const remote = location.protocol === 'https:' || location.protocol === 'http:';
   const loopback = /^(localhost|127(?:\.\d+){3}|\[::1\])$/.test(location.hostname);
   const states = new Map();
+  const missingIndex = new Error('Local index missing');
   const missingLocalFile = new Error('Local file missing');
-  let localOnly = false,
+  let indexMissing = false,
     current,
     visible = false,
     enabled = true;
 
-  function buttonLabel({ busy, error, revision, adapter, progress }) {
+  function localOnly(state) {
+    return !remote || indexMissing || !!state.fileMissing;
+  }
+
+  function buttonLabel(state) {
+    const { busy, error, revision, adapter, progress } = state;
     if (!enabled) return '꺼짐';
-    if (!remote || localOnly) return '로컬';
+    if (localOnly(state)) return '로컬';
     if (progress) return progress;
     if (busy && !revision) return '연결 중';
     if (error && !revision) return '재시도';
     return lessonCount(adapter.count);
   }
 
-  function statusMessage({ busy, error, revision, adapter, progress }) {
+  function statusMessage(state) {
+    const { busy, error, revision, adapter, progress } = state;
     if (!remote) return '공동 학습은 웹사이트에서 이용할 수 있습니다.';
-    if (localOnly)
+    if (localOnly(state))
       return revision
         ? '로컬 파일이 없어 이전 자료를 유지합니다. 파일을 복구한 뒤 새로고침하세요.'
         : '로컬에 공동 학습 자료가 없습니다. 자료를 추가한 뒤 새로고침하세요.';
@@ -41,7 +48,7 @@ function createCommunity({ tasks, custom, changed, history }) {
     get('communityButton').textContent = '공동 학습  ' + buttonLabel(current) + '  ›';
     get('communityMode').textContent = tasks[kind].name + ' · ' + lessonCount(adapter.count);
     get('syncCommunity').disabled = busy || !remote;
-    get('applyCommunity').disabled = !remote || (localOnly && !current.revision);
+    get('applyCommunity').disabled = !remote || (localOnly(current) && !current.revision);
     get('communityStatus').textContent = statusMessage(current);
     if (!progressOnly && get('community').open) {
       const list = get('sharedSamples');
@@ -64,13 +71,14 @@ function createCommunity({ tasks, custom, changed, history }) {
       cache: 'no-store',
       signal: AbortSignal.timeout(20000),
     });
-    if (loopback && res.status === 404) throw missingLocalFile;
+    if (loopback && res.status === 404)
+      throw file.startsWith('index.json?') ? missingIndex : missingLocalFile;
     if (!res.ok) throw Error('Unavailable');
     return res.json();
   }
 
   async function sync(state, force = false) {
-    if (!state || !remote || localOnly || state.busy) return;
+    if (!state || localOnly(state) || state.busy) return;
     const interval = state.error ? 5000 : 120000;
     if (!force && state.last && Date.now() - state.last < interval) return;
     if (state.timer) clearTimeout(state.timer);
@@ -128,9 +136,12 @@ function createCommunity({ tasks, custom, changed, history }) {
       state.error = false;
       state.failures = 0;
     } catch (error) {
-      if (error === missingLocalFile && states.get(kind) === state) {
-        localOnly = true;
-        for (const item of states.values()) {
+      if (states.get(kind) !== state) return;
+      if (error === missingIndex || error === missingLocalFile) {
+        // 목록이 없을 때만 모든 모드를 멈춘다.
+        if (error === missingIndex) indexMissing = true;
+        else state.fileMissing = true;
+        for (const item of error === missingIndex ? states.values() : [state]) {
           if (item.timer) clearTimeout(item.timer);
           item.error = item.retryOnline = false;
           item.failures = item.last = 0;
@@ -144,7 +155,7 @@ function createCommunity({ tasks, custom, changed, history }) {
       state.progress = '';
       state.controller = null;
       state.busy = false;
-      if (localOnly || state === current) status();
+      if (indexMissing || state === current) status();
       if (states.get(kind) === state) {
         if (state.retryOnline && state.error) {
           state.retryOnline = false;
@@ -152,7 +163,7 @@ function createCommunity({ tasks, custom, changed, history }) {
         } else {
           state.retryOnline = false;
           window.dispatchEvent(new Event('communitysync'));
-          if (!localOnly && state.error && window.navigator?.onLine && !state.busy) {
+          if (!localOnly(state) && state.error && window.navigator?.onLine && !state.busy) {
             const delay = Math.min(60000, 5000 * 2 ** (state.failures - 1));
             state.timer = setTimeout(() => {
               if (states.get(kind) === state && needed(state) && !document.hidden) sync(state, true);
@@ -204,10 +215,12 @@ function createCommunity({ tasks, custom, changed, history }) {
     dialog('community');
     status();
   };
-  get('syncCommunity').onclick = () => {
-    localOnly = false;
-    return sync(current, true);
-  };
+  function retry(state) {
+    if (!state || state.busy) return;
+    indexMissing = state.fileMissing = false;
+    return sync(state, true);
+  }
+  get('syncCommunity').onclick = () => retry(current);
   get('applyCommunity').onchange = ev => {
     enabled = ev.target.checked;
     status();
@@ -247,7 +260,7 @@ function createCommunity({ tasks, custom, changed, history }) {
         sync(state);
       }
       return {
-        local: !remote || localOnly,
+        local: localOnly(state),
         revision: state.revision || '',
         shared: state?.revision ? state.adapter : null,
         enabled,
@@ -257,7 +270,7 @@ function createCommunity({ tasks, custom, changed, history }) {
       };
     },
     retry(kind) {
-      return sync(stateFor(kind), true);
+      return retry(stateFor(kind));
     },
     share,
     hide() {

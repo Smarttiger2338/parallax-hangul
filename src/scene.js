@@ -327,7 +327,7 @@ function createScene(canvas, choose, filter, saveMap) {
     ctx.clearRect(0, 0, W, H);
     hits = [];
     if (waiting) {
-      text('학습 기록 복원 중', W / 2, H / 2);
+      text(waiting, W / 2, H / 2);
       dirty = false;
       return;
     }
@@ -617,9 +617,10 @@ function createScene(canvas, choose, filter, saveMap) {
     },
     mapState,
     restoreMap,
-    waitForTrace() {
+    waitForTrace(failed = false) {
       touchMode(false);
-      canvas.inert = toggle.disabled = waiting = true;
+      waiting = failed ? '학습 기록 복원 실패' : '학습 기록 복원 중';
+      canvas.inert = toggle.disabled = true;
       hover = trace = null;
       hits = [];
       dirty = true;

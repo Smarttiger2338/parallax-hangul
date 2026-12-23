@@ -316,33 +316,37 @@ function updateCurves() {
     $('curve' + key.toUpperCase()).setAttribute('d', path);
   }
 }
-const coach = createCoach({
-  tasks: {
-    block: {
-      name: '완성형',
-      example: '예) 한',
-      error: '가부터 힣까지 한 글자를 입력하세요.',
-      labels: blocks.labels,
-      weights: () => blockAtlas.checkpoints.map(({ a, b }) => [a.layers, b.layers]),
-      classify: (x, adjust, at) => blockAtlas.classify(x, adjust, at),
-    },
-    jamo: {
-      name: '자모',
-      example: '예) ㅏ',
-      error: '자음이나 모음 한 글자를 입력하세요.',
-      labels: jamo.labels,
-      weights: () => letterFrames.map(({ a, b }) => ({ a, b })),
-      classify: (x, adjust, at) => jamo.classify(letterFrames, x, adjust, at),
-    },
-    binary: {
-      name: 'ㅁ · ㅇ 실험',
-      example: 'ㅁ / ㅇ',
-      error: 'ㅁ 또는 ㅇ을 입력하세요.',
-      labels: ['ㅁ', 'ㅇ'],
-      weights: () => frames.map(({ weights }) => ({ weights })),
-      classify: (x, adjust, at) => lab.classify(frames, x, adjust, at),
-    },
+const tasks = {
+  block: {
+    name: '완성형',
+    pixels: blocks.pixels,
+    example: '예) 한',
+    error: '가부터 힣까지 한 글자를 입력하세요.',
+    labels: blocks.labels,
+    weights: () => blockAtlas.checkpoints.map(({ a, b }) => [a.layers, b.layers]),
+    classify: (x, adjust, at) => blockAtlas.classify(x, adjust, at),
   },
+  jamo: {
+    name: '자모',
+    pixels: strokes => rasterInk(strokes, 0.79),
+    example: '예) ㅏ',
+    error: '자음이나 모음 한 글자를 입력하세요.',
+    labels: jamo.labels,
+    weights: () => letterFrames.map(({ a, b }) => ({ a, b })),
+    classify: (x, adjust, at) => jamo.classify(letterFrames, x, adjust, at),
+  },
+  binary: {
+    name: 'ㅁ · ㅇ 실험',
+    pixels: strokes => rasterInk(strokes),
+    example: 'ㅁ / ㅇ',
+    error: 'ㅁ 또는 ㅇ을 입력하세요.',
+    labels: ['ㅁ', 'ㅇ'],
+    weights: () => frames.map(({ weights }) => ({ weights })),
+    classify: (x, adjust, at) => lab.classify(frames, x, adjust, at),
+  },
+};
+const coach = createCoach({
+  tasks,
   custom: () => config.mode !== 'base' || config.rate !== 0.075,
   redraw: () => setView(tracking ? 'trace' : 'write'),
   format: scoreText,
@@ -354,7 +358,7 @@ function taskKind() {
 }
 
 function rasterize() {
-  ink = blockMode ? blocks.pixels(paths) : rasterInk(paths, isMulticlass ? 0.79 : 1.15);
+  ink = tasks[taskKind()].pixels(paths);
 }
 
 function refreshInk() {
@@ -363,7 +367,7 @@ function refreshInk() {
   results = writing && view ? coach.classify(taskKind(), ink, sampleName, paths) : null;
   $('shortStroke').hidden = !paths.length || !!ink;
   $('traceOpen').disabled = !results;
-  $('trace').disabled = coach.restoring;
+  $('trace').disabled = coach.restoring || coach.restoreFailed;
   $('trace').textContent = sampleName ? '예시 3D' : '손글씨 3D';
   $('trace').hidden = !ink || (writing && !tracking);
   $('vol').textContent = $('trace').hidden ? '3D 궤적' : '검증 3D';
@@ -382,6 +386,7 @@ const showSample = createPad(
     refreshInk();
     if (writing && changedExample) syncAddress(false, true);
     if (writing) draw();
+    return !!ink;
   },
   stop,
   strokes => coach.draftAnswer(strokes, taskKind()),
@@ -468,7 +473,11 @@ function draw() {
     }
   }
   $('status').dataset.diff = !!current?.diff;
-  $('status').textContent = coach.restoring ? '기록 복원 중' : predictionStatus(current);
+  $('status').textContent = coach.restoreFailed
+    ? '복원 실패'
+    : coach.restoring
+      ? '기록 복원 중'
+      : predictionStatus(current);
   $('historyCount').textContent = (scores ? scores.filter(x => x.diff).length : '—') + ' / 36회';
   const list = choices();
   for (const [id, dir] of [
@@ -496,7 +505,8 @@ function draw() {
   $('cursor').setAttribute('d', 'M' + (1000 * epoch) / 35 + ' 0v100');
   if (writing) $('peak').textContent = isMulticlass ? 'A 실선 · B 점선' : 'A 실선 · B 점선 · 기준 50%';
   else $('peak').textContent = '최대 ' + formatCount(Math.max(...rows.map(r => r.diff.length))) + '개';
-  $('export').disabled = !hasInput;
+  $('export').disabled = !hasInput || coach.restoreFailed;
+  $('export').title = coach.restoreFailed ? '내 학습 기록에서 복원 후 저장하세요.' : '내보내기';
   if ($('save').open) updateSaveButtons();
   $('openAnalysis').disabled = coach.restoring;
   $('share').disabled = false;
@@ -574,8 +584,10 @@ function updateSceneLabels(title) {
   const space = $('space');
   const hint = $('hint');
   if (tracking && !results) {
-    space.setAttribute('aria-label', '학습 기록 복원 중');
-    hint.textContent = '복원이 끝나면 3D 궤적을 다시 그립니다.';
+    space.setAttribute('aria-label', coach.restoreFailed ? '학습 기록 복원 실패' : '학습 기록 복원 중');
+    hint.textContent = coach.restoreFailed
+      ? '내 학습 기록에서 다시 시도하세요.'
+      : '복원이 끝나면 3D 궤적을 다시 그립니다.';
   } else if (tracking) {
     space.setAttribute('aria-label', title + ' 입체 획과 두 모델의 회차별 1위 예측 점수');
     hint.textContent = '드래그로 회전 · 스크롤로 확대 · 점으로 회차 선택';
@@ -654,7 +666,7 @@ function setView(mode) {
   document.querySelector('main').classList.toggle('flat', flat);
   const title = inkTitle();
   $('traceTitle').textContent = title;
-  if (tracking && !results) scene.waitForTrace();
+  if (tracking && !results) scene.waitForTrace(coach.restoreFailed);
   else scene.view(flat, inAtlas() ? view : null, tracking ? inkTrace(paths, results, title) : null);
   scene.spin(rotating && (!writing || (tracking && !!results)));
   updateSceneLabels(title);
@@ -871,19 +883,28 @@ document.querySelectorAll('.dismiss').forEach(b => (b.onclick = () => b.closest(
 $('about').onclick = () => dialog('info');
 let savedDrawing = null;
 function updateSaveButtons() {
-  const busy = writing && (!results || coach.restoring);
+  const busy = writing && (!results || coach.restoring || coach.restoreFailed);
   $('csv').disabled = $('png').disabled = busy;
-  $('saveNote').textContent = busy
-    ? '학습 기록 복원 중입니다. 복원이 끝나면 저장할 수 있습니다.'
-    : writing
-      ? '창을 열었을 때의 손글씨와 판정을 저장합니다.'
-      : '';
+  $('glyphCsv').hidden = !blockMode || writing;
+  if (blockMode && !writing) {
+    $('glyphCsv').textContent = '‘' + blocks.labels[glyph] + '’ 36회 상세 점수 · CSV';
+    $('saveNote').textContent =
+      '범위 CSV의 점수는 1/65,535 단위로 반올림됩니다. 선택한 글자의 상세 CSV에는 화면 판정에 사용한 계산값을 담습니다.';
+    return;
+  }
+  $('saveNote').textContent = coach.restoreFailed
+    ? '학습 기록을 복원하지 못했습니다. 내 학습 기록에서 다시 시도하세요.'
+    : busy
+      ? '학습 기록 복원 중입니다. 복원이 끝나면 저장할 수 있습니다.'
+      : writing
+        ? '창을 열었을 때의 손글씨와 판정을 저장합니다.'
+        : '';
 }
 $('save').onclose = () => {
   savedDrawing = null;
 };
 $('export').onclick = () => {
-  if (writing && (!results || coach.restoring)) return;
+  if (writing && (!results || coach.restoring || coach.restoreFailed)) return;
   savedDrawing = null;
   if (writing) {
     // 다른 탭에서 재학습해도 CSV와 그림에는 같은 판정을 담는다.
@@ -972,7 +993,7 @@ function pngName() {
   return [taskKind(), type, mode, epoch + 1, stamp].join('-') + '.png';
 }
 $('png').onclick = () => {
-  if (writing && (!results || coach.restoring)) return;
+  if (writing && (!results || coach.restoring || coach.restoreFailed)) return;
   const name = savedDrawing?.filename ?? pngName();
   const image = savedDrawing?.image ?? (writing && !tracking ? inkSnapshot() : scene.snapshot());
   image.toBlob(blob => download(blob, name));
@@ -999,9 +1020,14 @@ function exportContext() {
   };
 }
 
-$('csv').onclick = () => {
-  if (writing && (!results || coach.restoring)) return;
+$('csv').onclick = () => exportCsv(false);
+$('glyphCsv').onclick = () => {
+  if (blockMode && !writing && record?.index === glyph) exportCsv(true);
+};
+function exportCsv(detail) {
+  if (writing && (!results || coach.restoring || coach.restoreFailed)) return;
   const context = savedDrawing?.context ?? exportContext();
+  if (blockMode && !writing) context.score_format = detail ? 'float64' : 'rounded_1_over_65535';
   const predictions = savedDrawing?.rows ?? results;
   const columns = ',' + Object.keys(context).join(',');
   const values = ',' + Object.values(context).join(',');
@@ -1016,7 +1042,26 @@ $('csv').onclick = () => {
       predictions.forEach(({ a, b, diff }, j) =>
         chunks.push([j + 1, a.label, a.score, b.label, b.score, +diff].join(',') + values + '\r\n'),
       );
-    else
+    else if (detail) {
+      const reference = blocks.labels[glyph];
+      record.scores.forEach(({ a, b, diff }, j) => {
+        chunks.push(
+          [
+            j + 1,
+            reference,
+            a.label,
+            a.score,
+            answerScore(a, reference),
+            b.label,
+            b.score,
+            answerScore(b, reference),
+            +diff,
+          ].join(',') +
+            values +
+            '\r\n',
+        );
+      });
+    } else
       view.frames.forEach(({ a, b }, j) => {
         const label = blocks.labels;
         chunks.push(
@@ -1040,7 +1085,9 @@ $('csv').onclick = () => {
       });
     download(
       new Blob(chunks, { type: 'text/csv;charset=utf-8' }),
-      example || (writing ? 'syllable-drawing.csv' : 'syllables.csv'),
+      detail
+        ? 'syllable-' + blocks.labels[glyph] + '.csv'
+        : example || (writing ? 'syllable-drawing.csv' : 'syllables.csv'),
     );
     return;
   }
@@ -1133,7 +1180,7 @@ $('csv').onclick = () => {
       );
   });
   download(new Blob(['\ufeff' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8' }), 'predictions.csv');
-};
+}
 
 async function train(mode = currentView(), requestedId = initialLetterId) {
   stop();

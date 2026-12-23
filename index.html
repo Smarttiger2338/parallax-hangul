@@ -740,7 +740,8 @@
         <summary>손글씨로 비교하기</summary>
         <p>
           <b>최근 글씨</b>에서 최대 8개까지 다시 열 수 있습니다. 지금 쓴 글씨를 남기고 다른 글자를 쓰려면
-          <b>현재 글씨를 남기고 새로 쓰기</b>를 누르세요. 새로고침하면 임시 목록은 사라집니다.
+          <b>현재 글씨를 남기고 새로 쓰기</b>를 누르세요. 너무 짧은 획은 목록에 넣지 않습니다.
+          새로고침하면 임시 목록은 사라집니다.
         </p>
         <p>
           <b>직접 그리기</b>에서는 Ctrl+Z 또는 ⌘+Z로 마지막 획을 취소할 수 있습니다. 한 글자를 쓰고
@@ -822,6 +823,7 @@
       <p id="saveNote" role="status"></p>
       <button id="png" class="action">현재 시각화 저장 · PNG</button>
       <button id="csv" class="border action">전체 판정 기록 저장 · CSV</button>
+      <button id="glyphCsv" class="border action" hidden>선택 글자 상세 점수 · CSV</button>
     </dialog>
     <script src="src/fixture.js"></script>
     <script src="src/network.js"></script>

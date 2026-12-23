@@ -62,6 +62,7 @@ function page(url) {
     blockWeightsVersion: 1,
     trainingKey,
     createCoach: () => ({
+      restoreFailed: false,
       visible() {},
       invalidate() {},
       clearReport() {},
@@ -140,6 +141,50 @@ async function checkExports() {
   console.log('링크의 모드별 표본 번호와 CSV 실험 조건 확인');
 }
 checkExports().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
+
+async function checkBlockDetail() {
+  const { blockAtlas, answerScore } = require('../scripts/models.cjs');
+  const atlas = blockAtlas();
+  const { run, get, context } = page('?epoch=36&id=1#syllables');
+  Object.assign(context, { atlasForTest: atlas, answerScore });
+  run(
+    'view=atlasForTest.subset(0,0);glyph=1;record={index:glyph,...atlasForTest.record(glyph)};updateSaveButtons()',
+  );
+  assert.equal(get('glyphCsv').hidden, false);
+  assert.match(get('saveNote').textContent, /65,535/);
+  get('csv').onclick();
+  const csv = (await context.file.text()).trim().split('\r\n');
+  assert.match(csv[0], /score_format$/);
+  assert.match(
+    csv.find(row => row.startsWith('36,각,')),
+    /,1,1,각,.*rounded_1_over_65535$/,
+  );
+  get('glyphCsv').onclick();
+  const rows = (await context.file.text()).trim().split('\r\n');
+  assert.equal(rows.length, 37);
+  assert.equal(context.filename, 'syllable-각.csv');
+  const data = atlas.record(1).scores;
+  rows.slice(1).forEach((line, j) => {
+    const cells = line.split(',');
+    assert.equal(cells.at(-1), 'float64');
+    assert.equal(cells[1], '각');
+    for (const [k, offset] of [
+      ['a', 2],
+      ['b', 5],
+    ]) {
+      assert.equal(cells[offset], data[j][k].label);
+      assert.equal(+cells[offset + 1], data[j][k].score);
+      assert.equal(+cells[offset + 2], answerScore(data[j][k], '각'));
+    }
+  });
+  assert.ok(data[35].a.score < 1);
+  run('writing=true;updateSaveButtons()');
+  assert.equal(get('glyphCsv').hidden, true);
+}
+checkBlockDetail().catch(error => {
   console.error(error);
   process.exitCode = 1;
 });
@@ -352,7 +397,14 @@ async function checkSavedDrawing() {
   assert.equal(get('png').disabled, true);
   get('csv').onclick();
   assert.equal(context.file, undefined);
-  run("results=[];coach.restoring=false;experimentTime='after';updateSaveButtons()");
+  run('results=[];coach.restoring=false;coach.restoreFailed=true;updateSaveButtons()');
+  assert.match(get('saveNote').textContent, /다시 시도/);
+  assert.equal(get('csv').disabled, true);
+  assert.equal(get('png').disabled, true);
+  get('csv').onclick();
+  get('png').onclick();
+  assert.equal(context.file, undefined);
+  run("coach.restoreFailed=false;experimentTime='after';updateSaveButtons()");
   assert.equal(get('csv').disabled, false);
   get('csv').onclick();
   const rows = (await context.file.text()).trim().split('\r\n');

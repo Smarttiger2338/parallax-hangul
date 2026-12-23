@@ -54,7 +54,7 @@ const context = {
   mistakeList,
   transformInk,
   occlusion,
-  coach: { predictAt: (kind, x, at) => atlas.classify(x, null, at)[0] },
+  coach: { restoreFailed: false, predictAt: (kind, x, at) => atlas.classify(x, null, at)[0] },
   lessonPreview: x => x,
   quickAnswer: p => p.label,
   lessonCount: String,
@@ -93,10 +93,23 @@ for (const button of [tabs.get('heat'), $('openHeat')]) {
   assert.equal($('heatBody').hidden, true);
   assert.match($('heatNote').textContent, /복원 중/);
   context.coach.restoring = false;
+  context.coach.restoreFailed = true;
+  tabs.get('heat').onclick();
+  assert.equal($('heatBody').hidden, true);
+  assert.match($('heatNote').textContent, /복원 실패/);
+  context.coach.restoreFailed = false;
   context.coach.predictAt = predict;
   tabs.get('heat').onclick();
   assert.equal($('heatBody').hidden, false);
   assert.match($('heatReadout').textContent, /최대/);
+  context.ink = blocks.image(blocks.index('각'));
+  $('openAnalysis').onclick();
+  const canvas = $('mapA');
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 360, height: 360 });
+  canvas.onpointermove({ currentTarget: canvas, clientX: 90, clientY: 30 });
+  assert.match($('heatReadout').textContent, /A 0\.05%p 미만 감소.*B 0\.05%p 미만 증가/);
+  canvas.onpointermove({ currentTarget: canvas, clientX: 150, clientY: 30 });
+  assert.match($('heatReadout').textContent, /A 0\.0%p.*B 0\.0%p/);
   context.writing = false;
 }
 console.log('두 히트맵 경로, 선택 칸, 처음 글자로 돌아가기와 복원 중 대기 확인');
@@ -191,6 +204,11 @@ async function checkEvaluation() {
   $('mergeForm').onsubmit(event);
   assert.equal(JSON.parse(storage.get(key))[0].label, '별');
   const models = context.coach.evaluation();
+  context.coach.evaluation = () => ({ ...models, personalProblem: 'restore' });
+  tabs.get('effects').onclick();
+  assert.match($('testSummary').textContent, /평가 중단/);
+  assert.equal($('testResults').children.length, 0);
+  assert.equal($('addTest').hidden, true);
   context.coach.evaluation = () => ({ ...models, personalProblem: 'corrupt' });
   tabs.get('effects').onclick();
   assert.match($('testSummary').textContent, /임시 결과/);

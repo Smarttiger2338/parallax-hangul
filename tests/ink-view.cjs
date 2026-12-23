@@ -103,7 +103,10 @@ console.log('Passed trace geometry, 72 prediction points, labels and binary conf
   let current;
   const example = createPad(
     canvas,
-    (paths, label) => (current = { paths, label }),
+    (paths, label) => {
+      current = { paths, label };
+      return !!require('../scripts/models.cjs').rasterInk(paths);
+    },
     () => {},
   );
   function draw(x, y) {

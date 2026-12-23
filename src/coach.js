@@ -49,6 +49,17 @@ function createCoach({ tasks, redraw, format, custom }) {
       );
   }
 
+  function failedRestore(state, entries) {
+    state.failed = entries;
+    if (state === current && active) {
+      clearReport();
+      if (!state.job && get('lessons').open) {
+        get('backupMessage').textContent = '';
+        showHistory();
+      }
+    }
+  }
+
   // 복원 중에는 기존 모델을 보관하고, 마지막으로 요청한 작업이 끝나야 교체한다.
   function rebuild(state, entries, action, message = '', mergeSource) {
     state.job?.controller.abort();
@@ -62,7 +73,7 @@ function createCoach({ tasks, redraw, format, custom }) {
         return true;
       } catch {
         if (action === 'edit') save(state, mergeSource, entries);
-        state.failed = entries;
+        failedRestore(state, entries);
         return false;
       }
     }
@@ -89,7 +100,7 @@ function createCoach({ tasks, redraw, format, custom }) {
         () => {
           if (state.job !== job) return;
           // 형식 검사를 통과한 원본은 계산 실패로 손상 처리하지 않는다.
-          state.failed = entries;
+          failedRestore(state, entries);
           job.message = '학습 기록을 적용하지 못했습니다. 내 학습 기록에서 다시 시도하세요.';
         },
       )
@@ -176,7 +187,6 @@ function createCoach({ tasks, redraw, format, custom }) {
   }
 
   function read(state) {
-    state.failed = null;
     try {
       state.raw = localStorage.getItem(state.key);
     } catch {
@@ -250,17 +260,19 @@ function createCoach({ tasks, redraw, format, custom }) {
     const enabled = !!rows && !isExample && !current.job && !current.failed && problem !== 'answers';
     get('manageLessons').disabled = !!current.job;
     get('chooseLesson').disabled = !!current.job || !!current.failed || !adapter.count;
-    apply.disabled = !!current.job;
+    apply.disabled = !!current.job || !!current.failed;
     submit.disabled = !enabled;
     input.disabled = !enabled;
     input.placeholder = tasks[kind].example;
     get('manageLessons').textContent = '내 학습 기록 ' + lessonCount(current.failed?.length ?? adapter.count);
     apply.checked = applied;
-    get('applyWrap').hidden = isExample || !adapter.count;
+    get('applyWrap').hidden = isExample || !!current.failed || !adapter.count;
     updateProgress(current);
-    get('chooseLesson').textContent = adapter.count
-      ? '내 학습 기록에서 선택 · ' + lessonCount(adapter.count)
-      : '공유할 글씨 없음';
+    get('chooseLesson').textContent = current.failed
+      ? '학습 기록 복원 필요'
+      : adapter.count
+        ? '내 학습 기록에서 선택 · ' + lessonCount(adapter.count)
+        : '공유할 글씨 없음';
     const hint = get('lessonHint');
     if (current.job) hint.textContent = '복원이 끝나면 판정을 갱신합니다.';
     else if (problem || current.failed) hint.textContent = warning();
@@ -279,12 +291,23 @@ function createCoach({ tasks, redraw, format, custom }) {
     answers.set(draft, labels);
   }
 
-  function draftAnswer(strokes, kind) {
+  // 다른 모드에서 이어 쓴 경우에도 원래 그림과 일치할 때만 정답을 동기화한다.
+  function checkPixels(strokes, kind, pixels) {
+    const answer = answers.get(strokes)?.[kind];
+    if (!answer?.data) return;
+    const x = pixels === undefined ? tasks[kind].pixels(strokes) : pixels;
+    if (!x || cache.get(kind).adapter.encode(x) !== answer.data) answer.data = null;
+  }
+
+  function draftAnswer(strokes, kind, pixels) {
     const answer = answers.get(strokes)?.[kind];
     const state = cache.get(kind);
     if (!answer) return '';
-    if (answer.data && !state.job && !state.failed && !state.problem) {
-      const label = state.adapter.labelFor(answer.data);
+    checkPixels(strokes, kind, pixels);
+    if (answer.data && !state.job && !state.problem) {
+      const label = state.failed
+        ? state.failed.find(entry => entry.data === answer.data)?.label
+        : state.adapter.labelFor(answer.data);
       if (label) answer.value = label;
       else answer.data = null;
     }
@@ -300,16 +323,14 @@ function createCoach({ tasks, redraw, format, custom }) {
     current = stateFor(kind);
     draft = next;
     if (changed || (draft && revision !== current.revision && !current.job))
-      input.value = draftAnswer(draft, kind);
+      input.value = draftAnswer(draft, kind, x);
+    else checkPixels(draft, kind, x);
     revision = current.job ? null : current.revision;
-    // 획을 고쳐 픽셀이 달라진 글씨에는 이전 그림의 정답 변경을 적용하지 않는다.
-    const answer = answers.get(draft)?.[kind];
-    if (answer?.data && (!x || current.adapter.encode(x) !== answer.data)) answer.data = null;
     image = x;
     isExample = !!example;
     rows = null;
     const shared = community.select(kind);
-    if (image && !current.job) {
+    if (image && !current.job && (isExample || !current.failed)) {
       if (isExample) rows = tasks[kind].classify(image);
       else if (current.applied) rows = current.adapter.predict(image, shared);
       else rows = shared ? shared.predict(image) : tasks[kind].classify(image);
@@ -383,6 +404,8 @@ function createCoach({ tasks, redraw, format, custom }) {
   };
 
   function showHistory() {
+    const owner = current,
+      version = current.revision;
     const records = current.failed ?? current.adapter.serialize(),
       list = get('lessonList');
     const shown = Math.max(48, list.children.length);
@@ -452,6 +475,8 @@ function createCoach({ tasks, redraw, format, custom }) {
     }
 
     function updateRecords(remaining, message) {
+      if (locked || current !== owner || current.job || current.failed || current.revision !== version)
+        return;
       get('backupMessage').textContent = '';
       if (!rebuild(current, remaining, 'edit', message)) {
         clearReport();
@@ -470,7 +495,13 @@ function createCoach({ tasks, redraw, format, custom }) {
       const { label, data } = records[i];
       const { labels, error } = tasks[state.kind];
       editAnswer('학습 정답 수정', state.adapter.decode(data), label, labels, error, value => {
-        if (current !== state || state.job || !get('lessons').open || !list.contains(canvas)) {
+        if (
+          current !== state ||
+          state.job ||
+          state.failed ||
+          !get('lessons').open ||
+          !list.contains(canvas)
+        ) {
           get('backupMessage').textContent = '기록이 바뀌었습니다. 다시 선택하세요.';
           return;
         }
@@ -541,7 +572,7 @@ function createCoach({ tasks, redraw, format, custom }) {
     const fromTab = !!remote;
     const raw = fromTab ? remote.raw : state.raw;
     chooseRecords(plan, adapter, remote?.stored ? 'stored' : fromTab ? 'tab' : 'lessons', result => {
-      if (state !== current || state.job || !get('lessons').open) return;
+      if (state !== current || state.job || state.failed || !get('lessons').open) return;
       if (fromTab) {
         try {
           if (localStorage.getItem(key) !== raw) {
@@ -630,7 +661,14 @@ function createCoach({ tasks, redraw, format, custom }) {
     try {
       if (file.size > 12 * 1024 * 1024) throw Error('size');
       const contents = await file.text();
-      if (!get('lessons').open || state !== current || state.job || state.problem === 'answers') return;
+      if (
+        !get('lessons').open ||
+        state !== current ||
+        state.job ||
+        state.failed ||
+        state.problem === 'answers'
+      )
+        return;
       const { kind, adapter } = state;
       if (original !== state.raw) {
         output.textContent = '기록이 바뀌었습니다. 백업을 다시 선택하세요.';
@@ -678,7 +716,7 @@ function createCoach({ tasks, redraw, format, custom }) {
     metadata(kind) {
       const { enabled, shared, revision } = community.snapshot(kind);
       const state = cache.get(kind);
-      const personal = state?.adapter.count ?? 0;
+      const personal = state?.failed || state?.job ? 0 : (state?.adapter.count ?? 0);
       const common = shared?.count ?? 0;
       return {
         personal_applied: Number(!!personal && state.applied),
@@ -705,7 +743,7 @@ function createCoach({ tasks, redraw, format, custom }) {
     },
     predictAt(kind, x, at, handwritten) {
       if (handwritten && current?.kind === kind) {
-        if (current.job) return null;
+        if (current.job || current.failed) return null;
         const { shared, enabled } = community.snapshot(kind);
         if (current.applied) return current.adapter.predict(x, enabled ? shared : null, at)[0];
         if (enabled && shared) return shared.predict(x, null, at)[0];
@@ -737,8 +775,13 @@ function createCoach({ tasks, redraw, format, custom }) {
     get restoring() {
       return active && !!current?.job;
     },
+    get restoreFailed() {
+      return active && !!current?.failed && !isExample;
+    },
     get count() {
-      return active && !current?.job && current?.applied && !isExample ? current.adapter.count : 0;
+      return active && !current?.job && !current?.failed && current?.applied && !isExample
+        ? current.adapter.count
+        : 0;
     },
   };
 }

@@ -110,15 +110,35 @@ function open(raw, failures = 0) {
       [0.5, 0.6],
     ],
   ];
-  const redraw = () => coach.classify('binary', x, '', strokes);
-  const coach = createCoach({ tasks: { binary: { labels, classify } }, redraw });
+  let mode = 'binary',
+    pixels = x;
+  const redraw = () => coach.classify(mode, pixels, '', strokes);
+  const switchMode = (kind, image) => {
+    mode = kind;
+    pixels = image;
+    redraw();
+  };
+  const task = { labels, classify, pixels: () => pixels };
+  const coach = createCoach({ tasks: { binary: task, jamo: task }, redraw });
   const teach = () => {
     get('truth').value = 'ㅁ';
     get('truth').oninput();
     get('teachForm').onsubmit({ preventDefault() {} });
   };
   redraw();
-  return { get, data, downloads, localStorage, redraw, teach, events, coach, learns: () => learns };
+  return {
+    switchMode,
+    strokes,
+    get,
+    data,
+    downloads,
+    localStorage,
+    redraw,
+    teach,
+    events,
+    coach,
+    learns: () => learns,
+  };
 }
 
 {
@@ -393,6 +413,23 @@ async function checkRestore() {
     return { data: adapter.encode(pixels), label: labels[i % 2] };
   });
   const raw = JSON.stringify(records);
+  const previous = open(undefined, 1);
+  previous.teach();
+  assert.equal(previous.coach.count, 1);
+  previous.data.set(key, raw);
+  previous.events.storage({ key });
+  await new Promise(setImmediate);
+  assert.equal(previous.redraw(), null);
+  assert.equal(previous.coach.restoreFailed, true);
+  assert.equal(previous.coach.predictAt('binary', x, 35, true), null);
+  assert.ok(previous.coach.predictAt('binary', x, 35, false));
+  assert.equal(previous.coach.metadata('binary').personal_applied, 0);
+  assert.equal(previous.coach.count, 0);
+  previous.get('manageLessons').onclick();
+  previous.get('retrySave').onclick();
+  await new Promise(setImmediate);
+  assert.equal(previous.coach.restoreFailed, false);
+  assert.equal(previous.coach.count, 12);
   const failed = open(raw, 1);
   await new Promise(setImmediate);
   failed.get('manageLessons').onclick();
@@ -446,3 +483,57 @@ checkRestore().catch(error => {
   events.storage({ key });
   assert.equal(get('truth').value, '');
 }
+
+{
+  const other = x.slice();
+  other[74] = 1;
+  const entries = [sample, { data: encoder.encode(other), label: 'ㅁ' }];
+  const { get, coach, data, redraw } = open(JSON.stringify(entries));
+  get('manageLessons').onclick();
+  const adapter = coach.evaluation('binary').personal;
+  const restore = adapter.restore;
+  adapter.restore = () => {
+    throw Error('일시적인 계산 실패');
+  };
+  const staleDelete = get('lessonList').children[1].children[4].onclick;
+  get('lessonList').children[0].children[2].onclick();
+  get('editLabel').value = 'ㅇ';
+  get('editTestForm').onsubmit(submit);
+  entries[1].label = 'ㅇ';
+  assert.deepEqual(JSON.parse(data.get(key)), entries);
+  assert.equal(get('lessonList').children[0].children[1].textContent, 'ㅇ');
+  assert.equal(get('retrySave').hidden, false);
+  assert.equal(get('lessonList').inert, true);
+  assert.equal(get('backup').disabled, false);
+  assert.equal(get('removeAll').disabled, true);
+  assert.equal(redraw(), null);
+  adapter.restore = restore;
+  staleDelete();
+  assert.deepEqual(JSON.parse(data.get(key)), entries);
+  get('retrySave').onclick();
+  assert.ok(redraw());
+  staleDelete();
+  assert.deepEqual(JSON.parse(data.get(key)), entries);
+  get('lessonList').children[1].children[4].onclick();
+  assert.deepEqual(JSON.parse(data.get(key)), entries.slice(1));
+}
+
+for (const preview of [false, true]) {
+  const { get, coach, teach, events, data, strokes, switchMode } = open();
+  teach();
+  switchMode('jamo', x);
+  const changed = x.slice();
+  changed[74] = 1;
+  strokes.push([
+    [0.1, 0.6],
+    [0.2, 0.7],
+  ]);
+  switchMode('jamo', changed);
+  data.set(key, JSON.stringify([sample]));
+  events.storage({ key });
+  if (preview) assert.equal(coach.draftAnswer(strokes, 'binary'), 'ㅁ');
+  switchMode('binary', changed);
+  assert.equal(get('truth').value, 'ㅁ');
+  assert.equal(coach.evaluation('binary').personal.labelFor(sample.data), 'ㅇ');
+}
+console.log('복원 실패 후 편집 차단과 모드 전환 시 변경된 글씨의 정답 유지 확인');

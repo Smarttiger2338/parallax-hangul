@@ -65,6 +65,7 @@ function createPad(canvas, onInput, onStart, answerFor) {
   const list = document.getElementById('draftList');
   const blank = document.getElementById('newDraft');
   let strokes = [],
+    usable = false,
     showingOriginal = false;
   const restore = document.getElementById('restoreDraft');
   const undo = document.getElementById('undo'),
@@ -82,7 +83,7 @@ function createPad(canvas, onInput, onStart, answerFor) {
     pending = false;
     undo.disabled = erase.disabled = (!example && !strokes.length) || pointer !== null;
     undo.querySelector('span').textContent = example ? '내 글씨로' : '한 획 취소';
-    recent.disabled = pointer !== null || (!drafts.length && !strokes.length);
+
     restore.hidden = !!example || !drafts.length;
     restore.disabled = pointer !== null;
     restore.textContent = drafts.length > 1 ? '직전 글씨' : showingOriginal ? '새 글씨로' : '내 글씨로';
@@ -90,7 +91,13 @@ function createPad(canvas, onInput, onStart, answerFor) {
     document.getElementById('prompt').hidden = !!visible.length;
     ctx.clearRect(0, 0, 720, 720);
     paintStrokes(ctx, visible, 720);
-    onInput(visible, example?.label, restoring);
+    const recognized = onInput(visible, example?.label, restoring);
+    // 짧은 터치를 취소해도 이전 8개는 그대로 둔다.
+    if (!example && !restoring && pointer === null) {
+      usable = !!recognized;
+      if (usable && drafts.length >= 8) drafts.pop();
+    }
+    recent.disabled = pointer !== null || (!drafts.length && !usable);
   }
 
   function paintStrokes(ctx, visible, size) {
@@ -126,8 +133,9 @@ function createPad(canvas, onInput, onStart, answerFor) {
     if (next !== strokes) {
       const i = drafts.indexOf(next);
       if (i >= 0) drafts.splice(i, 1);
-      if (strokes.length) drafts.unshift(strokes);
+      if (usable) drafts.unshift(strokes);
       strokes = next;
+      usable = i >= 0;
     }
     example = null;
     showingOriginal = false;
@@ -148,7 +156,7 @@ function createPad(canvas, onInput, onStart, answerFor) {
   recent.onclick = () => {
     if (pointer !== null) return;
     onStart();
-    const all = strokes.length ? [strokes, ...drafts] : drafts;
+    const all = usable ? [strokes, ...drafts] : drafts;
     list.replaceChildren();
     all.forEach((item, index) => {
       const button = document.createElement('button');
@@ -167,7 +175,7 @@ function createPad(canvas, onInput, onStart, answerFor) {
       };
       list.append(button);
     });
-    blank.disabled = !strokes.length;
+    blank.disabled = !usable;
     gallery.showModal();
   };
   gallery.onclose = () => list.replaceChildren();
@@ -180,7 +188,6 @@ function createPad(canvas, onInput, onStart, answerFor) {
     ev.preventDefault();
     canvas.focus({ preventScroll: true });
     if (example) switchDraft([]);
-    if (!strokes.length && drafts.length >= 8) drafts.pop();
     pointer = ev.pointerId;
     canvas.setPointerCapture(pointer);
     onStart();
@@ -197,17 +204,20 @@ function createPad(canvas, onInput, onStart, answerFor) {
   function finish(ev) {
     if (pointer !== ev.pointerId) return;
     if (ev.type === 'pointerup') add(ev);
+    else if (ev.type === 'pointercancel') strokes.pop();
     pointer = null;
     if (!pending) refresh();
   }
   canvas.onlostpointercapture = canvas.onpointerup = canvas.onpointercancel = finish;
   undo.onclick = () => {
+    if (pointer !== null) return;
     if (example) return undoSample();
     onStart();
     strokes.pop();
     refresh();
   };
   erase.onclick = () => {
+    if (pointer !== null) return;
     onStart();
     if (example) switchDraft([]);
     else strokes = [];

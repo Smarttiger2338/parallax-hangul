@@ -176,6 +176,8 @@ scene.waitForTrace();
 assert.equal(canvas.inert, true);
 assert.equal(toggle.disabled, true);
 assert.equal(message, '학습 기록 복원 중');
+scene.waitForTrace(true);
+assert.equal(message, '학습 기록 복원 실패');
 click(center, null);
 scene.view(false, view);
 frame(0);

@@ -89,7 +89,17 @@ async function checkCorrection(page) {
   await other.fill('#editLabel', '가');
   await other.click('#editTestForm button[type=submit]');
   await page.waitForFunction(() => document.getElementById('truth').value === '가');
+  await page.click('#twoLetters');
+  await page.locator('#twoLetters[aria-pressed=true]').waitFor();
+  await stroke(page, [0.35, 0.2], [0.7, 0.2]);
+  await other.getByRole('button', { name: '가 학습 정답 수정' }).click();
+  await other.fill('#editLabel', '나');
+  await other.click('#editTestForm button[type=submit]');
+  await other.getByRole('button', { name: '나 학습 정답 수정' }).waitFor();
   await other.close();
+  await page.click('#syllables');
+  await page.locator('#syllables[aria-pressed=true]').waitFor();
+  assert.equal(await page.inputValue('#truth'), '가');
   await page.click('#openDrafts');
   await page.click('#newDraft');
 }
@@ -168,7 +178,35 @@ async function run() {
     }
     await page.click('#openDrafts');
     assert.deepEqual(await page.locator('#draftList span').allTextContents(), Array.from('자아사바마라다나'));
+    await page.click('#newDraft');
+    await page.click('#ink');
+    await page.locator('#shortStroke').waitFor();
+    await page.click('#undo');
+    await page.click('#openDrafts');
+    assert.deepEqual(await page.locator('#draftList span').allTextContents(), Array.from('자아사바마라다나'));
     await page.click('#drafts .dismiss');
+    await page.goto(origin + '/?epoch=36&id=1#syllables');
+    await page.click('#export');
+    const [detail] = await Promise.all([page.waitForEvent('download'), page.click('#glyphCsv')]);
+    const rows = fs
+      .readFileSync(await detail.path(), 'utf8')
+      .trim()
+      .split('\r\n');
+    assert.equal(rows.length, 37);
+    assert.match(rows[36], /^36,각,각,0\.99999.*float64$/);
+    await page.click('#openAnalysis');
+    await page.click('[data-panel="heat"]');
+    await page.click('#returnSource');
+    await page.locator('#heatReadout').filter({ hasText: '최대' }).waitFor();
+    const map = page.locator('#mapA');
+    await map.scrollIntoViewIfNeeded();
+    const box = await map.boundingBox();
+    await map.hover({ position: { x: box.width / 4, y: box.height / 12 } });
+    await page
+      .locator('#heatReadout')
+      .filter({ hasText: /미만 감소.*미만 증가/ })
+      .waitFor();
+    await page.click('#analysis .dismiss');
     await page.goto(origin + '/?epoch=21&id=778#binary');
     await page.locator('#twoLetters[aria-pressed=true]').waitFor();
     await page.locator('#models strong').first().filter({ hasText: '>99.9%' }).waitFor();
@@ -176,7 +214,7 @@ async function run() {
     await page.locator('#answerA').filter({ hasText: '>99.9%' }).waitFor();
     assert.deepEqual(errors, []);
     console.log(
-      'Chrome에서 두 탭 정답 동기화, 최근 8개 글씨, 3D 저장, 평가 편집, 모바일 위치와 점수 표시 확인',
+      'Chrome에서 두 탭 정답 동기화, 최근 글씨 유지, 3D 저장, 평가 편집, 모바일 위치, 상세 CSV와 히트맵 확인',
     );
   } finally {
     await browser?.close();

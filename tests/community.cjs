@@ -165,6 +165,7 @@ async function checkLocal() {
   const get = id => (elements[id] ??= {});
   let attempts = 0,
     available = false,
+    missingJamo = false,
     refresh;
   const create = require('node:vm').runInNewContext(
     fs.readFileSync('src/community.js', 'utf8') + '\ncreateCommunity;',
@@ -188,8 +189,12 @@ async function checkLocal() {
         assert.fail('로컬 파일이 없을 때 재시도 예약');
       },
       lessonCount: String,
-      async fetch() {
+      async fetch(url) {
         attempts++;
+        if (missingJamo)
+          return url.includes('index.json')
+            ? { ok: true, json: () => ({ version: 1, modes: { ...empty.modes, jamo: manifest.modes.jamo } }) }
+            : { ok: false, status: 404 };
         return available ? { ok: true, json: () => empty } : { ok: false, status: 404 };
       },
     },
@@ -222,6 +227,27 @@ async function checkLocal() {
   await get('syncCommunity').onclick();
   assert.equal(api.snapshot('binary').local, false);
   assert.equal(attempts, 4);
+  missingJamo = true;
+  api.select('jamo');
+  await new Promise(setImmediate);
+  assert.equal(api.snapshot('jamo').local, true);
+  assert.equal(api.snapshot('jamo').revision, empty.modes.jamo.revision);
+  assert.equal(api.snapshot('binary').local, false);
+  const before = attempts;
+  events.online();
+  refresh();
+  assert.equal(attempts, before);
+  api.select('binary');
+  events.online();
+  await new Promise(setImmediate);
+  assert.equal(attempts, before + 1);
+  assert.equal(api.snapshot('binary').local, false);
+  assert.equal(api.snapshot('jamo').local, true);
+  missingJamo = false;
+  await api.retry('jamo');
+  assert.equal(api.snapshot('jamo').local, false);
+  assert.equal(attempts, before + 2);
+  console.log('자모 파일이 없어도 다른 모드의 공동 학습 갱신 유지');
 }
 checkLocal().catch(error => {
   console.error(error);
