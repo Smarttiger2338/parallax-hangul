@@ -231,7 +231,7 @@ function setupAnalysis() {
   function syncPanel() {
     if (!modal.open) return;
     if (panel === 'study') return study.syncLocation();
-    const url = new URL(experimentURL());
+    const url = new URL(experimentURL(panel === 'mistakes'));
     url.searchParams.set('study', panel);
     url.searchParams.set('epoch', at + 1);
     if (panel === 'mistakes') {

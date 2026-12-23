@@ -135,9 +135,13 @@ function createLab() {
     return { train, predict, snapshot };
   }
 
-  function run(data, { mode = 'base', seed = 42, rate = 0.075 }, emit) {
+  function* trainingSteps(data, { mode = 'base', seed = 42, rate = 0.075 }) {
     const samples = data.params.map(([r, ...rest], i) => compact(glyph(0.7 * (i % 2) + r, ...rest)));
-    const probes = Array.from({ length: SIZE }, (_, i) => compact(probe(i)));
+    const probes = [];
+    for (let i = 0; i < SIZE; i++) {
+      probes.push(compact(probe(i)));
+      if (probes.length % 64 === 0) yield null;
+    }
     const A = model(data),
       B = model(data),
       first = data.orders[0];
@@ -156,12 +160,16 @@ function createLab() {
       for (let i = 0; i < SIZE; i++) {
         a[i] = A.predict(probes[i]);
         b[i] = B.predict(probes[i]);
+        if ((i + 1) % 128 === 0) yield null;
       }
-      emit({ e, a, b, weights: [A.snapshot(), B.snapshot()] });
+      yield { e, a, b, weights: [A.snapshot(), B.snapshot()] };
     }
+  }
+  function run(data, config, emit) {
+    for (const frame of trainingSteps(data, config)) if (frame) emit(frame);
   }
   function inspect(model, image, visit) {
     return infer(model, compact(image), new Float64Array(H), null, visit);
   }
-  return { probe, run, classify, inspect };
+  return { probe, run, trainingSteps, classify, inspect };
 }

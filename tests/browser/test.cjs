@@ -185,6 +185,55 @@ async function checkLoading(page, origin) {
   assert.equal(await page.locator('#modelProgress').getAttribute('value'), '100');
 }
 
+async function checkLocalTraining(context, origin) {
+  const page = await context.newPage();
+  try {
+    await page.addInitScript(() => Object.defineProperty(window, 'Worker', { value: undefined }));
+    await page.goto(origin + '/?epoch=36#vol');
+    // 한 번에 36회차를 모두 계산하면 브라우저가 중간 진행률을 표시할 수 없다.
+    await page.waitForFunction(
+      () => {
+        const match = document.getElementById('loadingMessage')?.textContent.match(/(\d+) \/ 36/);
+        return match && Number(match[1]) < 36;
+      },
+      null,
+      { timeout: 60000 },
+    );
+    await page.locator('#letterFilter').waitFor({ timeout: 60000 });
+  } finally {
+    await page.close();
+  }
+}
+
+async function checkMistakeLinks(page, origin) {
+  for (const [query, filter, kind] of [
+    ['epoch=36&id=2265&level=1#syllables', '#initial', '4'],
+    ['epoch=36&id=2265&level=2#syllables', '#medial', 'all'],
+    ['epoch=35&group=-3#vol', '#letterFilter', 'all'],
+  ]) {
+    await page.goto(origin + '/?' + query);
+    await page.locator(filter).waitFor({ timeout: 60000 });
+    await page.click('#write');
+    assert.ok(!new URL(page.url()).searchParams.has('id'));
+    await page.click('#openAnalysis');
+    await page.click('[data-panel=mistakes]');
+    await page.selectOption('#mistakeKind', kind);
+    // 새 탭에는 원래 탭의 history.state가 없다.
+    const copy = await page.context().newPage();
+    try {
+      await copy.goto(page.url());
+      await copy.locator('#analysis[open] #mistakeKind').waitFor({ timeout: 60000 });
+      for (const id of ['analysisScope', 'mistakeName', 'mistakeCount']) {
+        assert.equal(await copy.textContent('#' + id), await page.textContent('#' + id), query + ' ' + id);
+      }
+      assert.equal(await copy.inputValue('#mistakeKind'), kind);
+      assert.equal(await copy.inputValue(filter), await page.inputValue(filter));
+    } finally {
+      await copy.close();
+    }
+  }
+}
+
 async function checkCorpus(page, origin) {
   await page.goto(origin + '/?study=corpus&epoch=36&id=0#syllables');
   await page.locator('#seriRows').filter({ hasText: '76.36%' }).waitFor();
@@ -979,7 +1028,9 @@ async function run() {
       const file = path.join(dir, url.pathname === '/' ? 'index.html' : url.pathname);
       return fs.existsSync(file) ? route.fulfill({ path: file }) : route.fulfill({ status: 404 });
     });
+    await checkLocalTraining(context, origin);
     await checkLoading(page, origin);
+    await checkMistakeLinks(page, origin);
     await page.goto(origin + '/?epoch=36#write-block');
     await page.locator('main:not([inert])').waitFor();
     await checkDrawing(page);

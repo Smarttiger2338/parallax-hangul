@@ -32,7 +32,9 @@ class TestWorker {
 async function checkTraining() {
   const input = { fixture, config: { mode: 'base' } };
   const progress = [];
-  const local = await runTraining([createLab], trainBinary, input);
+  const local = await runTraining([createLab], trainBinary, input, null, {
+    steps: ({ fixture, config }) => createLab().trainingSteps(fixture, config),
+  });
   assert.equal(local.length, 36);
   global.Worker = TestWorker;
   try {

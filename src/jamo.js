@@ -259,16 +259,29 @@ function createJamo(raster) {
     return { pos: new Uint16Array(pos), val: new Float32Array(val) };
   }
 
+  function* examples(perClass, seed) {
+    const random = rng(seed);
+    for (let j = 0; j < perClass; j++) for (let c = 0; c < K; c++) yield pack(example(c, random));
+  }
+
   function samples(perClass, seed) {
-    const random = rng(seed),
-      out = [];
-    for (let j = 0; j < perClass; j++) for (let c = 0; c < K; c++) out.push(pack(example(c, random)));
+    return Array.from(examples(perClass, seed));
+  }
+
+  function* sampleSteps(perClass, seed) {
+    const out = [];
+    for (const x of examples(perClass, seed)) {
+      out.push(x);
+      if (out.length % 16 === 0) yield null;
+    }
     return out;
   }
 
   // 검증 표본 번호 = 필체 번호 × 자모 수 + 자모 번호
-  function validation(perClass = 40) {
-    return samples(perClass, 839134);
+  const validationSeed = 839134,
+    validationCount = 40;
+  function validation(perClass = validationCount) {
+    return samples(perClass, validationSeed);
   }
 
   function pixels(x) {
@@ -277,7 +290,7 @@ function createJamo(raster) {
     return a;
   }
 
-  function evaluate(model, inputs) {
+  function* evaluate(model, inputs) {
     const h = new Float32Array(H),
       y = new Float32Array(K),
       size = inputs.length;
@@ -291,16 +304,25 @@ function createJamo(raster) {
       winner[i] = top;
       score[i] = y[top];
       target[i] = y[i % K];
+      if ((i + 1) % 64 === 0) yield null;
     }
     return { winner, score, target };
   }
 
+  function* atlasSteps(config) {
+    const inputs = yield* sampleSteps(validationCount, validationSeed);
+    for (const frame of trainingSteps(config)) {
+      if (frame) {
+        const a = yield* evaluate(frame.a, inputs);
+        const b = yield* evaluate(frame.b, inputs);
+        frame.test = { a, b };
+      }
+      yield frame;
+    }
+  }
+
   function runAtlas(config, emit) {
-    const inputs = validation();
-    run(config, f => {
-      f.test = { a: evaluate(f.a, inputs), b: evaluate(f.b, inputs) };
-      emit(f);
-    });
+    for (const frame of atlasSteps(config)) if (frame) emit(frame);
   }
 
   function initial() {
@@ -349,7 +371,7 @@ function createJamo(raster) {
       params = Object.values(m);
     const batch = 32;
 
-    function train(xs, rate) {
+    function* train(xs, rate) {
       const ids = Array.from({ length: xs.length }, (_, i) => i);
       for (let i = ids.length - 1; i > 0; i--) {
         const j = (r() * (i + 1)) | 0;
@@ -386,20 +408,27 @@ function createJamo(raster) {
             g[j] *= 0.65;
           }
         }
+        yield null;
       }
       return { w: m.w.slice(), v: m.v.slice(), bias: m.bias.slice(), out: m.out.slice() };
     }
     return train;
   }
 
-  function run({ mode = 'base', rate = 0.075, seed = 42 }, emit) {
-    const xs = samples(COUNT, 1392),
-      A = learner(2),
+  function* trainingSteps({ mode = 'base', rate = 0.075, seed = 42 }) {
+    const xs = yield* sampleSteps(COUNT, 1392);
+    const A = learner(2),
       B = learner(mode === 'same' ? 2 : mode === 'custom' ? seed : 5);
     for (let e = 0; e < 36; e++) {
       const lr = rate * (1 - (0.75 * e) / 35);
-      emit({ e, a: A(xs, lr), b: B(xs, lr) });
+      const a = yield* A(xs, lr);
+      const b = yield* B(xs, lr);
+      yield { e, a, b };
     }
+  }
+
+  function run(config, emit) {
+    for (const frame of trainingSteps(config)) if (frame) emit(frame);
   }
 
   function predict(m, x, adapt, inspect) {
@@ -438,5 +467,6 @@ function createJamo(raster) {
     validation,
     pixels,
     runAtlas,
+    atlasSteps,
   };
 }

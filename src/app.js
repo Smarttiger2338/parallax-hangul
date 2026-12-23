@@ -1379,9 +1379,15 @@ async function train(mode = currentView(), requestedId = initialLetterId) {
   record = null;
   if (isMulticlass) {
     const next = await trainedFrames('jamo', config, () =>
-      runTraining([rasterInk, createJamo], trainJamo, config, epochNumber => {
-        $('loadingMessage').textContent = '자모 51종 학습 중　' + epochNumber + ' / 36';
-      }),
+      runTraining(
+        [rasterInk, createJamo],
+        trainJamo,
+        config,
+        epochNumber => {
+          $('loadingMessage').textContent = '자모 51종 학습 중　' + epochNumber + ' / 36';
+        },
+        { steps: jamo.atlasSteps },
+      ),
     );
     if (next !== letterFrames) atlas = createAtlas(jamo, next);
     letterFrames = next;
@@ -1393,7 +1399,9 @@ async function train(mode = currentView(), requestedId = initialLetterId) {
     }
   } else {
     const next = await trainedFrames('binary', config, () =>
-      runTraining([createLab], trainBinary, { fixture, config }),
+      runTraining([createLab], trainBinary, { fixture, config }, null, {
+        steps: input => lab.trainingSteps(input.fixture, input.config),
+      }),
     );
     if (next !== frames) {
       frames = next;
@@ -1414,7 +1422,7 @@ async function train(mode = currentView(), requestedId = initialLetterId) {
 }
 
 // 공유 주소에 개인 필체가 들어가지 않도록 손글씨 모드는 빈 입력판으로 연다.
-function experimentURL() {
+function experimentURL(includeScope = false) {
   const u = new URL(location.href);
   u.search = '';
   if (blockMode) u.hash = writing ? 'write-block' : 'syllables';
@@ -1423,8 +1431,9 @@ function experimentURL() {
   const q = u.searchParams;
   q.set('epoch', epoch + 1);
   if (writing) q.set('view', 'draw');
-  else {
-    if (flat) q.set('view', 'map');
+  else if (flat) q.set('view', 'map');
+  // 직접 그리기에서도 오답 목록은 검증 표본의 초성·중성 또는 자모 필터를 따른다.
+  if (!writing || (includeScope && isMulticlass)) {
     q.set('id', glyph);
     if (blockMode) q.set('level', view.level);
     else if (isMulticlass) q.set('group', filterIndex);

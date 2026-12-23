@@ -3,9 +3,8 @@ async function runTraining(dependencies, run, input, progress, { signal, steps }
   signal?.throwIfAborted();
   const source = [...dependencies, run].map(fn => fn.toString()).join('\n');
   const handler = `self.onmessage = ({data}) => ${run.name}(data, postMessage.bind(self));`;
-  const url = URL.createObjectURL(new Blob([source, '\n', handler], { type: 'text/javascript' }));
   const frames = [];
-  let worker, cancel;
+  let worker, cancel, url;
 
   function receive(frame) {
     frames[frame.e] = frame;
@@ -13,6 +12,7 @@ async function runTraining(dependencies, run, input, progress, { signal, steps }
   }
 
   try {
+    url = URL.createObjectURL(new Blob([source, '\n', handler], { type: 'text/javascript' }));
     worker = new Worker(url);
     await new Promise((resolve, reject) => {
       cancel = () => reject(signal.reason);
@@ -36,7 +36,7 @@ async function runTraining(dependencies, run, input, progress, { signal, steps }
   } finally {
     if (cancel) signal?.removeEventListener('abort', cancel);
     worker?.terminate();
-    URL.revokeObjectURL(url);
+    if (url) URL.revokeObjectURL(url);
   }
 
   await new Promise(resolve => setTimeout(resolve, 0));
