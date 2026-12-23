@@ -207,7 +207,7 @@
           </div>
           <div id="mobileGuess" aria-hidden="true">
             <b id="quickA"></b>
-            <b id="quickB"></b>
+            <b id="quickB"></b><b id="quickEnsemble"></b>
           </div>
           <section id="coach" aria-label="손글씨 학습" hidden>
             <div class="row">
@@ -244,6 +244,7 @@
                   <b>B</b>
                   <span id="lessonb"></span>
                 </div>
+                <div><b>앙상블</b><span id="lessonEnsemble"></span></div>
               </div>
             </div>
           </section>
@@ -304,6 +305,11 @@
           </div>
           <p id="predictionNote" role="status" hidden></p>
           <div id="models" aria-live="polite"></div>
+          <div
+            id="ensembleAnswer"
+            aria-live="polite"
+            title="두 모델의 확률을 평균합니다. 완성형은 초성·중성·받침별로 평균한 뒤 조합합니다."
+          ></div>
           <div class="separator"></div>
           <div class="row">
             <h2>이 글자의 불일치</h2>
@@ -531,6 +537,7 @@
                   <th>학습 조건</th>
                   <th>모델 A</th>
                   <th>모델 B</th>
+                  <th>앙상블</th>
                 </tr>
               </thead>
               <tbody id="testResults"></tbody>
@@ -585,6 +592,7 @@
                     <th scope="col">학습 자료</th>
                     <th scope="col">모델 A</th>
                     <th scope="col">모델 B</th>
+                    <th scope="col">앙상블</th>
                   </tr>
                 </thead>
                 <tbody id="seriRows"></tbody>
@@ -596,6 +604,7 @@
                   <option value="0">A 정답률</option>
                   <option value="1">B 정답률</option>
                   <option value="2">A·B 불일치율</option>
+                  <option value="3">앙상블 정답률</option>
                 </select>
               </div>
               <canvas
@@ -606,8 +615,9 @@
               ></canvas>
               <div id="corpusKey"></div>
               <p>
-                완성형 기본 모델은 혼합입니다. 점수 차이는 합성 전용 모델을 기준으로 표시합니다. 개인·공동
-                학습은 이 비교에서 제외합니다.
+                앙상블은 두 모델의 초성·중성·받침 확률을 각각 평균해 판정합니다. 완성형 기본 모델은
+                혼합입니다. 점수 차이는 합성 전용 모델을 기준으로 표시합니다. 개인·공동 학습은 이 비교에서
+                제외합니다.
               </p>
               <details>
                 <summary>학습과 검증 조건</summary>
@@ -637,7 +647,7 @@
               <summary>실제 손글씨 · 글자별 순위와 오답 분석</summary>
               <p>
                 혼합 모델 · SERI95 전체 520자 · 51,785장. 위의 검증 범위와 관계없이 분석 회차를 따라갑니다.
-                처음 펼칠 때 집계 자료 약 2.5 MB를 받습니다.
+                처음 펼칠 때 집계 자료 약 3.2 MB를 받습니다.
               </p>
               <p role="status" id="errorScope"></p>
               <button class="border" id="errorRetry" hidden>다시 불러오기</button>
@@ -663,6 +673,7 @@
                     <option value="weak">둘 다 60% 미만</option>
                   </select>
                 </div>
+                <button class="border" id="pinWeak" aria-pressed="false" hidden>이 회차의 글자 고정</button>
                 <button class="border" id="errorUnfilter" hidden>60% 조건 해제</button>
                 <table class="corpusTable">
                   <caption id="rankScope" aria-live="polite"></caption>
@@ -707,10 +718,34 @@
                     </thead>
                     <tbody id="outcomeRows"></tbody>
                   </table>
+                  <h3>두 모델을 합치면 어떻게 달라질까?</h3>
+                  <p>
+                    앙상블은 A와 B의 초성·중성·받침 확률을 각각 평균해 한 글자를 만듭니다. 그래프는 1~36회차
+                    정답률입니다. 가로선은 아래부터 0%, 50%, 100%입니다.
+                  </p>
+                  <canvas
+                    id="ensembleChart"
+                    width="1040"
+                    height="288"
+                    hidden
+                    aria-label="모델 A, B, 앙상블의 회차별 정답률. 회차 슬라이더로 표를 갱신할 수 있습니다."
+                  ></canvas>
+                  <table class="corpusTable">
+                    <thead>
+                      <tr>
+                        <th>판정 방식</th>
+                        <th>정답 수</th>
+                        <th>정답률</th>
+                      </tr>
+                    </thead>
+                    <tbody id="ensembleRows"></tbody>
+                  </table>
+                  <div id="ensembleCases"></div>
+                  <button class="border" id="ensembleCSV" disabled>36회차 앙상블 비교 저장</button>
                   <h3>글자와 구성별 오답</h3>
                   <p>
-                    공통 오답은 두 모델이 같은 틀린 글자를 고른 경우입니다. 여러 부분이 틀린 글씨는 해당
-                    부분마다 한 번씩 셉니다.
+                    공통은 두 모델이 같은 글자로 틀린 경우입니다. 부분 일치는 서로 다른 글자로 읽었어도 해당
+                    부분을 똑같이 틀렸다면 포함합니다. 여러 부분이 틀린 글씨는 해당 부분마다 한 번씩 셉니다.
                   </p>
                   <table class="corpusTable">
                     <thead>
@@ -719,6 +754,7 @@
                         <th>모델 A</th>
                         <th>모델 B</th>
                         <th>공통</th>
+                        <th>부분 일치</th>
                       </tr>
                     </thead>
                     <tbody id="errorParts"></tbody>
@@ -727,6 +763,7 @@
                   <div class="labLine">
                     <select id="matrixMetric" aria-label="오답 모델">
                       <option value="same">공통 오답</option>
+                      <option value="partSame">부분 일치 오답</option>
                       <option value="a">모델 A</option>
                       <option value="b">모델 B</option>
                     </select>
@@ -761,7 +798,8 @@
                 </select>
               </label>
               <p>
-                현재 글씨를 세 조건의 A와 B로 읽습니다. 1위 글자와 점수는 개인·공동 학습 보정 전의 값입니다.
+                현재 글씨를 세 조건의 A와 B, 앙상블로 읽습니다. 1위 글자와 점수는 개인·공동 학습 보정 전의
+                값입니다.
               </p>
               <table class="corpusTable" id="corpusTable" hidden>
                 <thead>
@@ -769,6 +807,7 @@
                     <th scope="col">학습 자료</th>
                     <th scope="col">모델 A</th>
                     <th scope="col">모델 B</th>
+                    <th scope="col">앙상블</th>
                   </tr>
                 </thead>
                 <tbody id="corpusAnswers"></tbody>

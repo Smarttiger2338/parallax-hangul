@@ -342,6 +342,8 @@ function createCoach({ tasks, redraw, format, custom }) {
     if (!previous || !rows) return;
     get('lessonResult').hidden = false;
     get('lessonTitle').textContent = epoch + 1 + '회차 · 학습 전 → 후';
+    get('lessonEnsemble').textContent =
+      summary(ensembleAnswer(previous[epoch])) + ' → ' + summary(ensembleAnswer(rows[epoch]));
     for (const key of ['a', 'b']) {
       get('lesson' + key).textContent = summary(previous[epoch][key]) + ' → ' + summary(rows[epoch][key]);
     }

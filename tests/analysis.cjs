@@ -12,6 +12,7 @@ const {
   validTraining,
   syllableAccuracy,
   mistakeList,
+  ensembleAnswer,
   answerScore,
   occlusion,
   transformInk,
@@ -104,6 +105,7 @@ function checkPredictions(kind, labels, classify, image, other, test) {
   const answers = [classify(x), personal.predict(x), shared.predict(x), personal.predict(x, shared)];
   for (const [i, run] of runs.entries()) {
     assert.ok(run.enabled);
+    assert.equal(run.ensemble, Number(ensembleAnswer(answers[i][at]).label === labels[0]));
     assert.deepEqual(classify(x, personal.conditions(x, shared)[i], at), [answers[i][at]]);
     for (const key of ['a', 'b']) {
       const p = answers[i][at][key];

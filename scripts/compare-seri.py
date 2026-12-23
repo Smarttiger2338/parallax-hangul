@@ -4,6 +4,7 @@ import gzip
 import hashlib
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -36,7 +37,7 @@ def decode(path):
     return np.cumsum(data, axis=0, dtype='u1')
 
 
-def predict(raw):
+def predict(raw, images):
     pos = 0
 
     def read(n, dtype):
@@ -45,7 +46,7 @@ def predict(raw):
         pos += x.nbytes
         return x
 
-    x = test
+    x = images
     for m, n in [(576, 192), (192, 160), (160, 68)]:
         scale, bias = read(n, '<f4'), read(n, '<f4')
         weights = (read(m * n, 'i1').reshape(m, n) * scale).astype('d')
@@ -55,30 +56,88 @@ def predict(raw):
             np.maximum(0, x, out=x)
     # 각 부분에서 softmax 전후의 최댓값 위치는 같다.
     answer = x[:, :19].argmax(1) * 588 + x[:, 19:40].argmax(1) * 28 + x[:, 40:].argmax(1)
-    return answer, read(11172, '<u2')
+    return answer, x
+
+
+def combined(x, y):
+    result = np.zeros(len(x), dtype=int)
+    for start, end, stride in [(0, 19, 588), (19, 40, 28), (40, 68, 1)]:
+        def probabilities(scores):
+            values = scores[:, start:end]
+            p = np.exp(values - values.max(axis=1, keepdims=True))
+            return p / p.sum(axis=1, keepdims=True)
+
+        result += ((probabilities(x) + probabilities(y)) / 2).argmax(1) * stride
+    return result
+
+
+def synthetic_images():
+    # 브라우저와 같은 합성 검증 그림을 생성한다.
+    raw = subprocess.check_output(['node', '-e', '''
+        const {blocks} = require('./scripts/models.cjs');
+        const data = new Float64Array(blocks.size * 576);
+        for (let i=0; i<blocks.size; i++) data.set(blocks.image(i), i * 576);
+        process.stdout.write(Buffer.from(data.buffer));
+    '''], cwd=src.parent)
+    return np.frombuffer(raw, dtype='d').reshape(11172, 576)
 
 
 def benchmark(name):
     file = src / (name + '-weights.js')
     result = {'sha256': hashlib.sha256(file.read_bytes()).hexdigest(), 'rounds': []}
     for epoch, pair in enumerate(decode(file), 1):
-        (a, sa), (b, sb) = map(predict, pair)
+        (a, x), (b, y) = (predict(raw, test) for raw in pair)
+        (sa, sx), (sb, sy) = (predict(raw, images) for raw in pair)
+        e, se = combined(x, y), combined(sx, sy)
         row = {}
         for key, (target, mask) in groups.items():
-            left, right = (a, b) if target is truth else (sa, sb)
+            left, right, avg = (a, b, e) if target is truth else (sa, sb, se)
             row[key] = [int(np.count_nonzero(t[mask])) for t in
-                        (left == target, right == target, left != right)]
+                        (left == target, right == target, left != right, avg == target)]
         result['rounds'].append(row)
         print(name, epoch, row['all'], row['synthetic'], flush=True)
     return result
 
 
+def ensemble_counts(a, b, x, y):
+    # 초성·중성·받침의 확률을 각각 평균한다. 행별 합만 저장하고 스캔은 내보내지 않는다.
+    result = combined(x, y)
+    shared = [[] for _ in classes]
+    for k, (start, end, stride) in enumerate([(0, 19, 588), (19, 40, 28), (40, 68, 1)]):
+        size = end - start
+        part = a // stride % size
+        mask = (part == b // stride % size) & (part != truth // stride % size)
+        keys, counts = np.unique(truth[mask] * size + part[mask], return_counts=True)
+        for key, count in zip(keys, counts):
+            shared[np.searchsorted(classes, key // size)].append([k, int(key % size), int(count)])
+
+    correct = result == truth
+    either = (a == truth) | (b == truth)
+    rescued, lost = correct & ~either, ~correct & either
+
+    def example(indices):
+        if not len(indices):
+            return None
+        i = indices[0]
+        return [int(a[i]), int(b[i]), int(result[i])]
+
+    rows = []
+    for index, label in enumerate(classes):
+        ids = np.flatnonzero(truth == label)
+        gains, losses = ids[rescued[ids]], ids[lost[ids]]
+        rows.append([int(label), int(correct[ids].sum()), len(gains), len(losses),
+                     shared[index], example(gains), example(losses)])
+    raw = json.dumps(rows, separators=(',', ':')).encode()
+    return base64.b64encode(gzip.compress(raw, compresslevel=6, mtime=0)).decode('ascii')
+
+
 def export_errors():
-    # 정답과 예측의 조합별로 A, B, 두 모델이 같은 답을 고른 횟수만 공개한다.
+    # 스캔 대신 글자별 판정 집계와 예시 답만 내보낸다.
     file = src / 'mixed-weights.js'
-    rounds = []
+    rounds, details = [], []
     for pair in decode(file):
-        (a, _), (b, _) = map(predict, pair)
+        (a, x), (b, y) = (predict(raw, test) for raw in pair)
+        details.append(ensemble_counts(a, b, x, y))
         keys, inverse = np.unique(np.concatenate([truth * 11172 + a, truth * 11172 + b]),
                                   return_inverse=True)
         left, right = np.split(inverse, 2)
@@ -90,7 +149,7 @@ def export_errors():
         packed = gzip.compress(rows.astype('<u2').tobytes(), compresslevel=6, mtime=0)
         rounds.append(base64.b64encode(packed).decode('ascii'))
         print('혼합 모델 오답 집계', len(rounds), len(keys), flush=True)
-    data = {'sha256': hashlib.sha256(file.read_bytes()).hexdigest(), 'rounds': rounds}
+    data = {'sha256': hashlib.sha256(file.read_bytes()).hexdigest(), 'rounds': rounds, 'details': details}
     (src / 'seri-matrices.js').write_text(
         '// scripts/compare-seri.py --errors\nvar seriMatrices = ' + json.dumps(data, separators=(',', ':')) + ';\n')
 
@@ -98,6 +157,7 @@ def export_errors():
 if sys.argv[2:] == ['--errors']:
     export_errors()
 elif len(sys.argv) > 2:
+    images = synthetic_images()
     for corpus in sys.argv[2:]:
         (work / (corpus + '.json')).write_text(json.dumps(benchmark(corpus)))
 else:

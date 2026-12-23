@@ -278,6 +278,7 @@ function archiveOriginal(key, raw) {
   const prefix = key + '.original.';
   while (localStorage.getItem(prefix + stamp) !== null) stamp++;
   localStorage.setItem(prefix + stamp, raw);
+  return prefix + stamp;
 }
 
 function originalPicker(key, select, button, pending, save, error) {

@@ -21,6 +21,7 @@ function route(hash, view) {
 function readAddress({ hash, search }) {
   const params = new URLSearchParams(search);
   function param(key, min, max, fallback) {
+    if (!params.get(key)?.trim()) return fallback;
     const x = Number(params.get(key));
     return params.has(key) && Number.isInteger(x) && x >= min && x <= max ? x : fallback;
   }
@@ -501,6 +502,10 @@ function draw() {
     b.title = dir + (inAtlas() && list === view.indices ? ' 검증 글자' : ' 불일치 글자');
     b.setAttribute('aria-label', b.title);
   }
+  const combined = current && ensembleAnswer(current);
+  const prediction = combined ? combined.label + '  ' + scoreText(combined.score) : '—';
+  $('ensembleAnswer').textContent = '앙상블　' + prediction;
+  $('quickEnsemble').textContent = '합산 ' + prediction;
   answers[0](current?.a);
   answers[1](current?.b);
   rows.forEach((frame, j) => {
@@ -848,6 +853,7 @@ function syncAddress(push = false, keepURL = false) {
     positions,
   };
   const state = { parallax: target, url };
+  if (keepURL && history.state?.returnToMain) state.returnToMain = true;
   const changed =
     !previous ||
     ['all', 'syllables', 'mode', 'epoch', 'id', 'group', 'level', 'example'].some(
@@ -869,17 +875,21 @@ function studyAddress(study, round) {
     if (view.level) url.searchParams.set('level', view.level);
     if (flat) url.searchParams.set('view', 'map');
   }
+  if ($('seriGroup').selectedIndex > 0) url.searchParams.set('scope', $('seriGroup').value);
+  if ($('corpusMetric').selectedIndex > 0) url.searchParams.set('curve', $('corpusMetric').value);
   return url;
 }
 function syncErrorAddress(url) {
   if (location.protocol === 'file:' || location.href === url || lastAddress !== location.href) return;
   const state = { ...history.state, url };
-  if (
-    new URL(location.href).searchParams.get('study') === 'errors' ||
-    new URL(url).searchParams.get('study') === 'corpus'
-  )
-    history.replaceState(state, '', url);
-  else history.pushState(state, '', url);
+  const before = new URLSearchParams(location.search);
+  const after = new URL(url).searchParams;
+  const fromMain = !before.has('study') && !before.has('compare');
+  if (fromMain) state.returnToMain = true;
+  const drillDown =
+    !state.returnToMain && before.get('study') === 'corpus' && after.get('study') === 'errors';
+  if (fromMain || drillDown) history.pushState(state, '', url);
+  else history.replaceState(state, '', url);
   lastAddress = location.href;
 }
 
@@ -1062,6 +1072,10 @@ function inkSnapshot() {
   ctx.fillStyle = '#b6c4d4';
   ctx.fillText(sampleName ? '예시 획' : '직접 그린 획', 164, 542);
   ctx.fillText(blockMode ? '24 × 24 입력' : '20 × 20 입력', 472, 542);
+  const combined = ensembleAnswer(results[epoch]);
+  ctx.fillStyle = '#d4b3fd';
+  ctx.fillText('앙상블   ' + combined.label + '   ' + scoreText(combined.score), 704, 488);
+  ctx.fillStyle = '#b6c4d4';
   ctx.fillText('36회 중 ' + results.filter(r => r.diff).length + '회 불일치', 704, 542);
   return image;
 }
@@ -1170,7 +1184,11 @@ function exportCsv(detail) {
   const context = savedDrawing?.context ?? exportContext();
   if (blockMode && !writing) context.score_format = detail ? 'float64' : 'rounded_1_over_65535';
   const predictions = savedDrawing?.rows ?? results;
-  const columns = ',' + Object.keys(context).join(',');
+  const columns = ',' + Object.keys(context).join(',') + (writing ? ',ensemble_label,ensemble_score' : '');
+  function combinedFields(a, b) {
+    const { label, score } = ensembleAnswer({ a, b });
+    return values + ',' + label + ',' + score;
+  }
   const values = ',' + Object.values(context).join(',');
   const seedB = config.mode === 'custom' ? config.seed : '';
   const example = writing && sampleName ? 'example-' + sampleName + '.csv' : '';
@@ -1181,7 +1199,9 @@ function exportCsv(detail) {
     const chunks = ['\ufeff' + header + columns + '\r\n'];
     if (writing)
       predictions.forEach(({ a, b, diff }, j) =>
-        chunks.push([j + 1, a.label, a.score, b.label, b.score, +diff].join(',') + values + '\r\n'),
+        chunks.push(
+          [j + 1, a.label, a.score, b.label, b.score, +diff].join(',') + combinedFields(a, b) + '\r\n',
+        ),
       );
     else if (detail) {
       const reference = blocks.labels[glyph];
@@ -1275,7 +1295,7 @@ function exportCsv(detail) {
         const probs = new Map(pred.ranked.map(p => [p.label, p.score]));
         for (const c of jamo.labels) row.push(probs.get(c));
       }
-      data.push(row.join(',') + values);
+      data.push(row.join(',') + combinedFields(a, b));
     });
     download(
       new Blob(['\ufeff' + data.join('\r\n')], { type: 'text/csv;charset=utf-8' }),
@@ -1291,7 +1311,7 @@ function exportCsv(detail) {
       data.push(
         [config.mode, seedB, config.rate, j + 1, a, b, binaryLabel(a), binaryLabel(b), Number(diff)].join(
           ',',
-        ) + values,
+        ) + combinedFields(a, b),
       ),
     );
     download(new Blob(['\ufeff' + data.join('\r\n')], { type: 'text/csv;charset=utf-8' }), 'handwriting.csv');
@@ -1463,7 +1483,7 @@ function restoreAddress(url, keep = true) {
   const query = new URL(url).searchParams;
   const study = query.get('study');
   if (blockMode && (study === 'corpus' || study === 'errors')) return launchStudy(study);
-  if (query.has('compare') && query.has('rng')) {
+  if (query.has('compare') && query.get('rng')?.trim()) {
     let input;
     try {
       input = comparisonInput(

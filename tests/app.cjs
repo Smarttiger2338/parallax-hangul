@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const { jamo, blocks, trainingKey } = require('../scripts/models.cjs');
+const { jamo, blocks, trainingKey, ensembleAnswer } = require('../scripts/models.cjs');
 
 // 모델 로딩을 보류하고 주소 해석과 실제 CSV 버튼이 만든 파일을 검사한다.
 const app = fs.readFileSync('src/app.js', 'utf8');
@@ -41,6 +41,7 @@ function page(url) {
         context[name] = handler;
       },
     },
+    ensembleAnswer,
     scoreText: String,
     binaryLabel: p => (p >= 0.5 ? 'ㅇ' : 'ㅁ'),
     history: { state: null },
@@ -92,6 +93,10 @@ function page(url) {
   return { run, get, context };
 }
 
+const blank = page('?id=&group=&seed=%20#vol').run('initial');
+assert.equal(blank.id, null);
+assert.equal(blank.group, -1);
+assert.equal(blank.config.seed, 42);
 const lookupPage = page('#syllables');
 lookupPage.get('lookup').value = 'ㄱ';
 lookupPage.get('findBlock').onsubmit({ preventDefault() {} });
@@ -137,6 +142,7 @@ async function checkExports() {
       assert.equal(header.length, row.length);
       const field = name => row[header.indexOf(name)];
       assert.equal(field('source'), source);
+      if (source !== 'validation') assert.equal(field('ensemble_label'), kind === 'binary' ? 'ㅇ' : 'ㄱ');
       assert.equal(field('model_version'), kind === 'block' ? 'block-v3' : kind + '-v1');
       assert.equal(field('experiment_at'), '2026-12-21T01:00:00.000Z');
       assert.equal(field('personal_count'), source === 'handwriting' ? '2' : '0');

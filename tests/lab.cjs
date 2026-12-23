@@ -237,6 +237,18 @@ async function checkEvaluation() {
   await restore(backup);
   assert.equal(storage.get(key), '{');
   assert.equal($('testConfirm').hidden, false);
+  const write = context.localStorage.setItem;
+  context.localStorage.setItem = (k, v) => {
+    if (k === key) throw Error('quota');
+    write(k, v);
+  };
+  for (let n = 0; n < 2; n++) {
+    $('testConfirm').onclick();
+    assert.match($('testMessage').textContent, /저장하지 못/);
+    assert.equal(storage.get(key), '{');
+    assert.equal([...storage.keys()].filter(k => k.startsWith(key + '.original.')).length, 1);
+  }
+  context.localStorage.setItem = write;
   $('testConfirm').onclick();
   assert.equal([...storage].find(([k]) => k.startsWith(key + '.original.'))[1], '{');
   assert.deepEqual(JSON.parse(storage.get(key)), payload.entries);

@@ -68,6 +68,40 @@ function topAnswer(p) {
   return typeof p === 'number' ? { label: binaryLabel(p), score: Math.max(p, 1 - p) } : p;
 }
 
+// 완성형은 세 분포를 따로 평균한다. 두 모델의 상위 세 글자 밖에서도 답이 나올 수 있다.
+function ensembleAnswer({ a, b }) {
+  if (typeof a === 'number') return topAnswer((a + b) / 2);
+  if (a.probabilities) {
+    let id = 0,
+      score = 1;
+    for (const [start, end] of [
+      [0, 19],
+      [19, 40],
+      [40, 68],
+    ]) {
+      let best = -1,
+        index = 0;
+      for (let i = start; i < end; i++) {
+        const p = (a.probabilities[i] + b.probabilities[i]) / 2;
+        if (p > best) {
+          best = p;
+          index = i - start;
+        }
+      }
+      id = id * (end - start) + index;
+      score *= best;
+    }
+    return { label: String.fromCharCode(0xac00 + id), score };
+  }
+  const other = new Map(b.ranked.map(r => [r.label, r.score]));
+  let winner;
+  for (const { label, score } of a.ranked) {
+    const average = (score + other.get(label)) / 2;
+    if (!winner || average > winner.score) winner = { label, score: average };
+  }
+  return winner;
+}
+
 // 일부를 가려 순위가 바뀌어도 처음 선택한 글자의 점수를 추적한다.
 function answerScore(p, label) {
   if (typeof p === 'number') return label === 'ㅇ' ? p : 1 - p;
@@ -167,6 +201,7 @@ function createEvaluation(models, tests) {
     const runs = ['기본', '개인', '공동', '개인 + 공동'].map((name, i) => ({
       name,
       enabled: enabled[i],
+      ensemble: 0,
       a: 0,
       b: 0,
     }));
@@ -176,6 +211,7 @@ function createEvaluation(models, tests) {
       for (const [i, run] of runs.entries()) {
         if (!run.enabled) continue;
         const [result] = classify(x, sample.conditions[i], at);
+        if (ensembleAnswer(result).label === label) run.ensemble++;
         for (const key of ['a', 'b']) if (topAnswer(result[key]).label === label) run[key]++;
       }
       yield;

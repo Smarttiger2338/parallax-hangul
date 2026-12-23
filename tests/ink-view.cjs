@@ -1,6 +1,8 @@
 const assert = require('node:assert/strict');
-const { inkTrace, renderInkTrace } = require('../scripts/models.cjs');
+const { scoreText, inkTrace, renderInkTrace } = require('../scripts/models.cjs');
 
+assert.equal(scoreText(Math.fround(1 - 1e-9)), '>99.9%');
+assert.equal(scoreText(0.999), '99.9%');
 const paths = [
   [
     [0.2, 0.1],

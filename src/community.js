@@ -121,7 +121,8 @@ function createCommunity({ tasks, custom, changed, history }) {
         !/^(?:block-v[0-9]+-)?[a-f0-9]{20}$/.test(revision) ||
         !Number.isInteger(count) ||
         count < 0 ||
-        count > 256
+        count > 256 ||
+        (revision === state.revision && count !== state.adapter.count)
       )
         throw Error('Version');
       if (state.revision !== revision) {

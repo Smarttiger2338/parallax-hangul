@@ -34,13 +34,14 @@ function studyCard(title, value, note) {
   return card;
 }
 
-function validPublicStats(data) {
+function validPublicStats(data, kind) {
   const size = data?.count;
   const valid = n => Number.isInteger(n) && n >= 0 && n <= size;
   return (
     valid(size) &&
     size <= 256 &&
     valid(data.authors) &&
+    size <= 32 * data.authors &&
     (!size || data.authors > 0) &&
     Array.isArray(data.rounds) &&
     data.rounds.length === 36 &&
@@ -50,8 +51,14 @@ function validPublicStats(data) {
         valid(r.a) &&
         valid(r.b) &&
         valid(r.diff) &&
+        (r.ensemble === undefined ||
+          (valid(r.ensemble) &&
+            r.ensemble >= Math.ceil((r.a + r.b - r.diff) / 2) &&
+            r.ensemble <=
+              (kind === 'binary' ? Math.floor((r.a + r.b + r.diff) / 2) : Math.min(r.a, r.b) + r.diff))) &&
         r.diff >= Math.abs(r.a - r.b) &&
-        r.diff <= 2 * size - r.a - r.b,
+        r.diff <= 2 * size - r.a - r.b &&
+        (kind !== 'binary' || (r.a + r.b - r.diff) % 2 === 0),
     )
   );
 }
@@ -99,9 +106,15 @@ function createStudy() {
     }
     const row = rounds[at];
     $('fieldResults').replaceChildren(
-      ...['a', 'b'].map(k =>
-        studyCard('모델 ' + k.toUpperCase(), percent(row[k] / count), row[k] + ' / ' + count + ' 정답'),
-      ),
+      ...['a', 'b', 'ensemble']
+        .filter(k => row[k] !== undefined)
+        .map(k =>
+          studyCard(
+            k === 'ensemble' ? '앙상블' : '모델 ' + k.toUpperCase(),
+            percent(row[k] / count),
+            row[k] + ' / ' + count + ' 정답',
+          ),
+        ),
     );
     $('fieldDiff').textContent = at + 1 + '회차 · 두 모델의 답이 다른 글씨 ' + row.diff + '장';
   }
@@ -119,13 +132,18 @@ function createStudy() {
         signal: controller.signal,
       });
       if (!response.ok) throw Error();
-      const { model, evaluation: data } = (await response.json()).modes[kind];
+      const index = await response.json();
+      if (index.version !== 1 || !index.modes?.[kind]) {
+        if (request === controller) stats = { invalid: true };
+        return;
+      }
+      const { model, evaluation: data } = index.modes[kind];
       if (request !== controller) return;
       if (kind === 'block' && model !== blockModelId) {
         stats = { mismatch: true };
         return;
       }
-      stats = validPublicStats(data) ? data : { invalid: true };
+      stats = validPublicStats(data, kind) ? data : { invalid: true };
     } catch {
       if (request !== controller) return;
       stats = { error: true };
@@ -139,8 +157,9 @@ function createStudy() {
   }
   $('fieldReload').onclick = reload;
   window.addEventListener('online', () => {
-    if ($('analysis').open && !$('study').hidden && tab === 'field' && (stats?.error || stats?.invalid))
-      reload();
+    if (!stats?.error && !stats?.invalid) return;
+    stats = null;
+    if ($('analysis').open && !$('study').hidden && tab === 'field') reload();
   });
   $('fieldStart').onclick = () => choose('pair');
   let layer = 0,
@@ -382,6 +401,7 @@ function createStudy() {
       status.textContent = '학습에 실패했습니다. 다시 시도해 주세요.';
     } finally {
       running = false;
+      if (!imported && race?.input === input && key === sessionKey) syncLocation();
       sharing();
       for (const el of form.elements) el.disabled = false;
       syncRuns();
@@ -663,12 +683,7 @@ function createStudy() {
       'study-' + kind + '-' + tab + '.json',
     );
   };
-  $('raceLink').onclick = async () => {
-    if (!race || running || raceChanged()) return;
-    const shared = race,
-      round = at;
-    const stillCurrent = () =>
-      tab === 'race' && race === shared && !raceChanged() && !running && at === round;
+  function raceAddress() {
     const url = new URL(location.href);
     url.search = new URLSearchParams({ compare: race.input.letters, rng: race.input.seed, epoch: at + 1 });
     if (race.input.fixed) {
@@ -676,6 +691,20 @@ function createStudy() {
       url.searchParams.set('runs', race.input.runs);
     }
     url.hash = kind === 'block' ? 'syllables' : kind === 'jamo' ? 'vol' : 'binary';
+    return url;
+  }
+  function syncLocation() {
+    if (!$('analysis').open || $('study').hidden) return;
+    if (tab === 'field' && kind === 'block') corpus.errors.sync();
+    if (tab === 'race' && race && !raceChanged() && !running) syncErrorAddress(raceAddress().href);
+  }
+  $('raceLink').onclick = async () => {
+    if (!race || running || raceChanged()) return;
+    const shared = race,
+      round = at;
+    const stillCurrent = () =>
+      tab === 'race' && race === shared && !raceChanged() && !running && at === round;
+    const url = raceAddress();
     try {
       await navigator.clipboard.writeText(url.href);
       if (stillCurrent()) $('fileMessage').textContent = '구조 비교 재현 링크를 복사했습니다.';
@@ -846,7 +875,13 @@ function createStudy() {
     $('analysis').scrollTop = 0;
     update();
   }
-  menu.forEach(b => (b.onclick = () => choose(b.dataset.study)));
+  menu.forEach(
+    b =>
+      (b.onclick = () => {
+        choose(b.dataset.study);
+        syncLocation();
+      }),
+  );
   function render(epoch, image, name, variant) {
     if (image !== source || transformed !== variant) {
       unit = null;
@@ -878,9 +913,20 @@ function createStudy() {
   }
   function launch(input) {
     if (input === 'corpus' || input === 'drawing' || input === 'errors') {
+      const query = new URLSearchParams(location.search);
+      if (input !== 'drawing') {
+        for (const [name, id] of [
+          ['scope', 'seriGroup'],
+          ['curve', 'corpusMetric'],
+        ]) {
+          const control = $(id);
+          control.value = query.get(name) || '';
+          if (control.selectedIndex < 0) control.selectedIndex = 0;
+        }
+      }
       choose('field');
       if (input === 'errors') {
-        corpus.errors.restore(new URLSearchParams(location.search));
+        corpus.errors.restore(query);
         $('realErrors').querySelector('summary').scrollIntoView({ block: 'center' });
       }
       if (input === 'corpus') $('realErrors').open = false;
@@ -898,7 +944,7 @@ function createStudy() {
   return {
     render,
     launch,
-    syncErrors: corpus.errors.sync,
+    syncLocation,
     close() {
       importId++;
       cancelLegacy();

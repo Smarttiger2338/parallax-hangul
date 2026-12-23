@@ -7,7 +7,7 @@ function setupAnalysis() {
   let study;
   function launchStudy(input) {
     $('openAnalysis').click();
-    if (input === 'errors' || input === 'corpus') {
+    if (input === 'errors' || input === 'corpus' || typeof input === 'object') {
       at = readAddress(location).epoch;
       $('analysisEpoch').value = at + 1;
     }
@@ -260,14 +260,17 @@ function setupAnalysis() {
     timer = setTimeout(() => {
       if (useHandwriting && coach.restoring) return heat();
       const cells = occlusion(pixels, predict, baseline);
-      const scale = Math.max(0.00001, ...cells.flatMap(c => [Math.abs(c.a), Math.abs(c.b)]));
+      const maximum = Math.max(...cells.flatMap(c => [Math.abs(c.a), Math.abs(c.b)]));
+      const scale = maximum || 1;
       const n = Math.sqrt(cells.length);
       area.style.setProperty('--cell', 100 / n + '%');
       function readCell(index) {
         pickedCell = index;
         area.classList.toggle('hasCell', index !== null);
         if (index === null) {
-          $('heatReadout').textContent = '칸을 짚어 비교 · 최대 ±' + (scale * 100).toFixed(2) + '%p';
+          $('heatReadout').textContent =
+            '칸을 짚어 비교 · 최대 ' +
+            (maximum > 0 && maximum < 0.0001 ? '0.01%p 미만' : '±' + (maximum * 100).toFixed(2) + '%p');
           return;
         }
         const cell = cells[index],
@@ -311,6 +314,7 @@ function setupAnalysis() {
   }
 
   const testKey = () => 'parallax.evaluation.v1.' + taskKind();
+  let archivedTest;
   let tests = [],
     evaluation,
     storedTests,
@@ -410,8 +414,14 @@ function setupAnalysis() {
         effects();
         return;
       }
-      if (recover) {
-        archiveOriginal(testKey(), storedTests);
+      if (
+        recover &&
+        (archivedTest?.key !== testKey() ||
+          archivedTest.raw !== storedTests ||
+          localStorage.getItem(archivedTest.archive) !== storedTests)
+      ) {
+        const archive = archiveOriginal(testKey(), storedTests);
+        archivedTest = { key: testKey(), raw: storedTests, archive };
       }
       if (next.length) localStorage.setItem(testKey(), JSON.stringify(next));
       else localStorage.removeItem(testKey());
@@ -420,6 +430,7 @@ function setupAnalysis() {
         '저장 공간과 브라우저 설정을 확인하세요. 변경 사항을 저장하지 못했습니다.';
       return;
     }
+    archivedTest = null;
     message(success);
     effects();
   }
@@ -643,7 +654,7 @@ function setupAnalysis() {
         const name = document.createElement('th');
         name.textContent = run.name;
         row.append(name);
-        for (const key of ['a', 'b']) {
+        for (const key of ['a', 'b', 'ensemble']) {
           const cell = document.createElement('td');
           if (!run.enabled || !n) cell.textContent = '—';
           else {
@@ -714,14 +725,20 @@ function setupAnalysis() {
     modal.scrollTop = 0;
     update();
   }
-  tabs.forEach(b => (b.onclick = () => show(b.dataset.panel)));
+  tabs.forEach(
+    b =>
+      (b.onclick = () => {
+        show(b.dataset.panel);
+        if (panel === 'study') study.syncLocation();
+      }),
+  );
   $('analysisEpoch').oninput = ev => {
     at = Number(ev.target.value) - 1;
     if (panel === 'effects') {
       $('analysisRound').textContent = at + 1 + '회차';
       scoreTests(true);
     } else update();
-    if (panel === 'study') study.syncErrors();
+    if (panel === 'study') study.syncLocation();
   };
   modal.onclose = () => {
     if (modal.open) return;
@@ -730,8 +747,10 @@ function setupAnalysis() {
       !modal.dataset.navigating &&
       (query.has('study') || query.has('compare')) &&
       lastAddress === location.href
-    )
-      syncAddress();
+    ) {
+      if (history.state?.returnToMain) history.back();
+      else syncAddress();
+    }
     study?.close();
     clearTimeout(timer);
     evaluation = null;

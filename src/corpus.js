@@ -43,7 +43,7 @@ function createCorpusComparison(jump, inputChanged) {
         const answers = sample(key);
         return tableRow(
           key,
-          [0, 1].map(i => [rate(answers[i]), formatCount(answers[i]) + ' / ' + formatCount(n)]),
+          [0, 1, 3].map(i => [rate(answers[i]), formatCount(answers[i]) + ' / ' + formatCount(n)]),
         );
       }),
     );
@@ -52,7 +52,13 @@ function createCorpusComparison(jump, inputChanged) {
       .map(key => {
         const row = sample(key);
         return (
-          names[key] + ' − 합성　A ' + delta(row[0] - baseline[0]) + ' · B ' + delta(row[1] - baseline[1])
+          names[key] +
+          ' − 합성　A ' +
+          delta(row[0] - baseline[0]) +
+          ' · B ' +
+          delta(row[1] - baseline[1]) +
+          ' · 앙상블 ' +
+          delta(row[3] - baseline[3])
         );
       })
       .join('\n');
@@ -102,10 +108,16 @@ function createCorpusComparison(jump, inputChanged) {
     const x = ((e.clientX - box.left) * 1040) / box.width;
     jump(Math.max(0, Math.min(35, Math.round((x - 94) / 26))));
   };
-  $('corpusMetric').onchange = plot;
-  $('seriGroup').onchange = summary;
+  $('corpusMetric').onchange = () => {
+    plot();
+    errors.sync();
+  };
+  $('seriGroup').onchange = () => {
+    summary();
+    errors.sync();
+  };
   $('corpusCSV').onclick = () => {
-    const rows = ['validation,epoch,training,samples,correct_A,correct_B,disagree'];
+    const rows = ['validation,epoch,training,samples,correct_A,correct_B,disagree,correct_ensemble'];
     for (const [set, n] of Object.entries(corpusResults.counts)) {
       for (let i = 0; i < 36; i++)
         for (const key of keys) {
@@ -130,7 +142,7 @@ function createCorpusComparison(jump, inputChanged) {
       $('corpusAnswers').append(
         tableRow(
           key,
-          [result.a, result.b].map(p => [p.label, scoreText(p.score)]),
+          [result.a, result.b, ensembleAnswer(result)].map(p => [p.label, scoreText(p.score)]),
         ),
       );
     }

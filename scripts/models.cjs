@@ -30,8 +30,8 @@ const api = Function(
     defaultCorpus, blockModelId,
     runPair, experimentScores, matchesExperiment, comparisonData, trainComparison, comparisonInput, inspectLayer, fixture, rasterInk, jamo, lab: createLab(), blocks: createBlocks(jamo, rasterInk),
     createAtlas, createBlockAtlas, decodeCheckpoints, createFeedback, mergeLessons, planLessonMerge, normalizeRecords,
-    inkTrace, renderInkTrace, runTraining, trainBinary, createLab,
-    trainingKey, trainedFrames, validTraining, syllableAccuracy, mistakeList, answerScore, occlusion, transformInk, createEvaluation
+    scoreText, inkTrace, renderInkTrace, runTraining, trainBinary, createLab,
+    trainingKey, trainedFrames, validTraining, syllableAccuracy, mistakeList, ensembleAnswer, answerScore, occlusion, transformInk, createEvaluation
   };
 `,
 )();

@@ -1701,6 +1701,9 @@ main:not(.drawing) h1 {
   color: var(--a);
 }
 #lessonResult div:last-child b {
+  color: #d4b3fd;
+}
+#lessonResult div:nth-child(3) b {
   color: var(--b);
 }
 #lessonList {
@@ -1959,6 +1962,18 @@ dialog .tip {
 .detail {
   color: #aabccb;
 }
+#ensembleAnswer {
+  margin-top: 8px;
+  padding: 7px 10px;
+  font-size: 13px;
+  border-radius: 7px;
+  background: #c798fb12;
+  font-variant-numeric: tabular-nums;
+}
+#ensembleAnswer,
+#quickEnsemble {
+  color: #d4b3fd;
+}
 #mobileGuess {
   display: none;
 }
@@ -1976,13 +1991,13 @@ dialog .tip {
   .tracking #mobileGuess {
     display: flex;
     align-items: center;
-    gap: 15px;
+    gap: clamp(6px, 2vw, 15px);
     justify-content: center;
     position: absolute;
     left: 50%;
     transform: translateX(-50%);
     bottom: 176px;
-    font-size: 13px;
+    font-size: clamp(10px, 3.2vw, 13px);
     white-space: nowrap;
   }
   #quickA {

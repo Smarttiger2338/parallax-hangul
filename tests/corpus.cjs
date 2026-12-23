@@ -23,12 +23,12 @@ for (const key of ['block', 'real', 'mixed']) {
   const view = atlas.subset();
   rounds.forEach((r, j) => {
     const f = view.frames[j];
-    assert.deepEqual(r.synthetic, [f.rightA, f.rightB, f.diff.length]);
+    assert.deepEqual(r.synthetic.slice(0, 3), [f.rightA, f.rightB, f.diff.length]);
     for (const [group, n] of Object.entries(counts)) {
-      assert.equal(r[group].length, 3);
+      assert.equal(r[group].length, 4);
       assert.ok(r[group].every(v => Number.isInteger(v) && v >= 0 && v <= n));
     }
-    for (let k = 0; k < 3; k++) {
+    for (let k = 0; k < 4; k++) {
       assert.equal(r.all[k], r.open[k] + r.closed[k]);
       assert.equal(r.synthetic[k], r.seen[k] + r.other[k]);
     }
@@ -37,7 +37,7 @@ for (const key of ['block', 'real', 'mixed']) {
     for (const side of ['a', 'b']) assert.equal(answer[side].label, blocks.labels[f[side].winner[id]]);
   });
   const last = rounds.at(-1);
-  if (key === 'block') assert.deepEqual(last.all, [1294, 1167, 37664]);
+  if (key === 'block') assert.deepEqual(last.all.slice(0, 3), [1294, 1167, 37664]);
   else
     for (const model of [0, 1]) {
       assert.ok(last.all[model] > counts.all * 0.7);
@@ -48,8 +48,9 @@ for (const key of ['block', 'real', 'mixed']) {
 
 // 공개하는 집계만으로 매 회차의 실제 정답 수와 불일치 수를 독립적으로 복원한다.
 const { gunzipSync } = require('node:zlib');
-const { seriLetters, seriConfusions, seriOutcomes } = Function(
-  fs.readFileSync('src/seri-analysis.js', 'utf8') + '\nreturn {seriLetters,seriConfusions,seriOutcomes}',
+const { attachSeriDetails, seriLetters, seriConfusions, seriOutcomes } = Function(
+  fs.readFileSync('src/seri-analysis.js', 'utf8') +
+    '\nreturn {attachSeriDetails,seriLetters,seriConfusions,seriOutcomes}',
 )();
 const matrices = JSON.parse(
   fs.readFileSync('src/seri-matrices.js', 'utf8').match(/var seriMatrices = (.+);/)[1],
@@ -59,6 +60,16 @@ assert.equal(matrices.rounds.length, 36);
 for (const [at, raw] of matrices.rounds.entries()) {
   const letters = seriLetters(gunzipSync(Buffer.from(raw, 'base64')), blocks.labels);
   assert.equal(letters.length, 520);
+  attachSeriDetails(
+    letters,
+    JSON.parse(gunzipSync(Buffer.from(matrices.details[at], 'base64'))),
+    blocks.labels,
+  );
+  if (at === 35)
+    assert.deepEqual(
+      ['ensemble', 'gains', 'losses'].map(k => letters.reduce((s, r) => s + r[k], 0)),
+      [40842, 402, 3067],
+    );
   for (const row of letters) {
     assert.equal(
       row.n,
@@ -66,6 +77,18 @@ for (const [at, raw] of matrices.rounds.entries()) {
     );
     assert.ok(row.n > 0);
     const outcomes = seriOutcomes(row);
+    for (const [key, n] of [
+      ['gainExample', row.gains],
+      ['lossExample', row.losses],
+    ]) {
+      assert.equal(!!row[key], n > 0);
+      if (n) {
+        const [a, b, e] = row[key].map(i => blocks.labels[i]);
+        assert.ok(a && b && e);
+        assert.equal(e === row.truth, key === 'gainExample');
+        assert.equal(a === row.truth || b === row.truth, key === 'lossExample');
+      }
+    }
     assert.ok(outcomes.every(x => Number.isInteger(x) && x >= 0));
     assert.equal(
       outcomes.reduce((a, b) => a + b),
@@ -79,13 +102,22 @@ for (const [at, raw] of matrices.rounds.entries()) {
       r => key === 'all' || (blocks.index(r.truth) % 28 === 0) === (key === 'open'),
     );
     const n = scope.reduce((s, r) => s + r.n, 0);
-    const [a, b, diff] = data.mixed.rounds[at][key];
+    const [a, b, diff, ensemble] = data.mixed.rounds[at][key];
+    assert.equal(
+      ensemble,
+      scope.reduce((s, r) => s + r.ensemble, 0),
+    );
     assert.equal(n, counts[key]);
     const outcomes = [0, 0, 0, 0, 0];
     for (const item of scope) seriOutcomes(item).forEach((v, i) => (outcomes[i] += v));
     assert.equal(outcomes[1] + outcomes[2] + outcomes[4], diff);
     if (at === 35 && key === 'all') assert.deepEqual(outcomes, [33601, 5050, 4856, 3451, 4827]);
     const groups = seriConfusions(scope, blocks);
+    for (const group of groups) {
+      assert.ok(group.same <= group.partSame && group.partSame <= Math.min(group.a, group.b));
+      for (const p of group.pairs.values())
+        assert.ok(p.same <= p.partSame && p.partSame <= Math.min(p.a, p.b));
+    }
     assert.deepEqual(
       [groups[0].a, groups[0].b, groups[0].same],
       [
@@ -96,6 +128,10 @@ for (const [at, raw] of matrices.rounds.entries()) {
     );
     for (const g of groups.slice(1)) for (const k of ['a', 'b', 'same']) assert.ok(g[k] <= groups[0][k]);
     if (key === 'all' && at === 35) {
+      assert.deepEqual(
+        groups.map(g => g.partSame),
+        [3451, 2427, 2313, 1186],
+      );
       assert.equal(groups[0].same, 3451);
       assert.equal(groups[0].pairs.get('흥홍').same, 14);
       assert.equal(letters.filter(r => Math.max(r.a, r.b) < r.n * 0.6).length, 14);

@@ -3,7 +3,16 @@ const fs = require('node:fs'),
   path = require('node:path'),
   crypto = require('node:crypto');
 const { parse, validShape, modes } = require('../src/contribution.js');
-const { createFeedback, jamo, blocks, lab, fixture, blockAtlas, blockModelId } = require('./models.cjs');
+const {
+  ensembleAnswer,
+  createFeedback,
+  jamo,
+  blocks,
+  lab,
+  fixture,
+  blockAtlas,
+  blockModelId,
+} = require('./models.cjs');
 const labels = { block: blocks.labels, jamo: jamo.labels, binary: ['ㅁ', 'ㅇ'] };
 
 function classifier(kind) {
@@ -52,7 +61,7 @@ function select(kind, items) {
 // 평가 이슈는 기본 모델로만 판정한다. 배포 파일에는 글씨와 계정 대신 집계만 남긴다.
 function benchmark(kind, rows, classify) {
   const adapter = createFeedback(kind, labels[kind]);
-  const rounds = Array.from({ length: 36 }, () => ({ a: 0, b: 0, diff: 0 }));
+  const rounds = Array.from({ length: 36 }, () => ({ a: 0, b: 0, diff: 0, ensemble: 0 }));
   const answer = p => (typeof p === 'number' ? (p >= 0.5 ? 'ㅇ' : 'ㅁ') : p.label);
   for (const { data, label } of rows) {
     classify(adapter.decode(data)).forEach(({ a, b }, j) => {
@@ -60,6 +69,7 @@ function benchmark(kind, rows, classify) {
       if (answer(a) === label) result.a++;
       if (answer(b) === label) result.b++;
       if (answer(a) !== answer(b)) result.diff++;
+      if (ensembleAnswer({ a, b }).label === label) result.ensemble++;
     });
   }
   return { count: rows.length, authors: new Set(rows.map(r => r.author)).size, rounds };

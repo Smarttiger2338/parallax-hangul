@@ -7,6 +7,13 @@ const { build, labels, blocks, jamo, createFeedback, classifier } = require('../
 const dir = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'parallax-'));
 
 const validStats = Function(fs.readFileSync('src/study.js', 'utf8') + '\nreturn validPublicStats')();
+const publicSample = (count, authors, row) => ({ count, authors, rounds: Array(36).fill(row) });
+assert.ok(!validStats(publicSample(33, 1, { a: 0, b: 0, diff: 0 }), 'block'));
+const disagree = publicSample(1, 1, { a: 0, b: 0, diff: 1 });
+assert.ok(!validStats(disagree, 'binary'));
+assert.ok(validStats(disagree, 'jamo'));
+assert.ok(validStats(publicSample(1, 1, { a: 0, b: 0, diff: 1, ensemble: 1 }), 'block'));
+assert.ok(!validStats(publicSample(1, 1, { a: 1, b: 1, diff: 0, ensemble: 0 }), 'block'));
 const stats = { count: 3, authors: 2, rounds: Array.from({ length: 36 }, () => ({ a: 2, b: 3, diff: 1 })) };
 assert.ok(validStats(stats));
 for (const update of [{ count: -1 }, { authors: 4 }, { authors: 0 }, { rounds: stats.rounds.slice(1) }])
@@ -340,6 +347,7 @@ assert.equal(result.evaluation.count, 1);
 assert.equal(result.evaluation.authors, 1);
 assert.equal(result.evaluation.rounds.length, 36);
 assert.equal(result.evaluation.rounds[35].a, 1);
+assert.ok(result.evaluation.rounds.every(r => Number.isInteger(r.ensemble)));
 assert.ok(!JSON.stringify(result).includes(dataTest));
 assert.equal(testPool([evaluationIssue, issues[2]]).evaluation.count, 0);
 assert.equal(testPool([{ ...evaluationIssue, state: 'closed' }]).evaluation.count, 0);

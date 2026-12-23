@@ -8,7 +8,8 @@ function pct(score) {
 
 function scoreText(score) {
   if (score > 0 && score < 0.001) return '<0.1%';
-  if (score < 1 && score > 0.999) return '>99.9%';
+  // Float32로 저장한 예측 점수는 1로 반올림될 수 있다.
+  if (score > 0.999) return '>99.9%';
   return pct(score);
 }
 

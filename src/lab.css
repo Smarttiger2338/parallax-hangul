@@ -364,6 +364,9 @@
 #testTable tr > :nth-child(3) {
   color: var(--b);
 }
+#testTable tr > :nth-child(4) {
+  color: #d4b3fd;
+}
 #testTable small {
   display: block;
   font-weight: 400;
@@ -931,6 +934,16 @@
   display: none;
 }
 @media (max-width: 440px) {
+  :is(#seriResults, #corpusTable) th:first-child {
+    width: 17%;
+  }
+  :is(#seriResults, #corpusTable) td {
+    font-size: clamp(12px, 3.55vw, 15px);
+  }
+  #testTable :is(th, td) {
+    padding: 8px 2px;
+    font-size: 12px;
+  }
   .corpusTable td {
     font-size: 15px;
   }
@@ -1066,14 +1079,14 @@
 #outcomeRows th:first-child {
   width: 42%;
 }
-#analysis #outcomeChart {
+#analysis :is(#outcomeChart, #ensembleChart) {
   image-rendering: auto;
   width: 100%;
   height: auto;
   cursor: pointer;
   margin-top: 10px;
 }
-#outcomeRows th::before {
+:is(#outcomeRows, #ensembleRows) th::before {
   content: '';
   display: inline-block;
   width: 0.7em;
@@ -1082,6 +1095,6 @@
   border-radius: 2px;
   margin-right: 6px;
 }
-#realErrors #outcomeRows td {
+#realErrors :is(#outcomeRows, #ensembleRows) td {
   color: var(--ink);
 }
