@@ -1043,3 +1043,45 @@
     gap: 4px;
   }
 }
+
+#rankGo {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+#analysis #study #rankGo input {
+  box-sizing: border-box;
+  width: 64px;
+  min-width: 0;
+}
+#analysis #raceForm select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin-top: 4px;
+}
+#analysis #raceForm label {
+  min-width: 108px;
+}
+#outcomeRows th:first-child {
+  width: 42%;
+}
+#analysis #outcomeChart {
+  image-rendering: auto;
+  width: 100%;
+  height: auto;
+  cursor: pointer;
+  margin-top: 10px;
+}
+#outcomeRows th::before {
+  content: '';
+  display: inline-block;
+  width: 0.7em;
+  height: 0.7em;
+  background: var(--swatch);
+  border-radius: 2px;
+  margin-right: 6px;
+}
+#realErrors #outcomeRows td {
+  color: var(--ink);
+}

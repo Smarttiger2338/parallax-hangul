@@ -48,8 +48,8 @@ for (const key of ['block', 'real', 'mixed']) {
 
 // 공개하는 집계만으로 매 회차의 실제 정답 수와 불일치 수를 독립적으로 복원한다.
 const { gunzipSync } = require('node:zlib');
-const { seriLetters, seriConfusions } = Function(
-  fs.readFileSync('src/seri-analysis.js', 'utf8') + '\nreturn {seriLetters,seriConfusions}',
+const { seriLetters, seriConfusions, seriOutcomes } = Function(
+  fs.readFileSync('src/seri-analysis.js', 'utf8') + '\nreturn {seriLetters,seriConfusions,seriOutcomes}',
 )();
 const matrices = JSON.parse(
   fs.readFileSync('src/seri-matrices.js', 'utf8').match(/var seriMatrices = (.+);/)[1],
@@ -65,6 +65,14 @@ for (const [at, raw] of matrices.rounds.entries()) {
       row.pairs.reduce((total, r) => total + r.b, 0),
     );
     assert.ok(row.n > 0);
+    const outcomes = seriOutcomes(row);
+    assert.ok(outcomes.every(x => Number.isInteger(x) && x >= 0));
+    assert.equal(
+      outcomes.reduce((a, b) => a + b),
+      row.n,
+    );
+    assert.equal(outcomes[0] + outcomes[1], row.a);
+    assert.equal(outcomes[0] + outcomes[2], row.b);
   }
   for (const key of ['all', 'open', 'closed']) {
     const scope = letters.filter(
@@ -73,6 +81,10 @@ for (const [at, raw] of matrices.rounds.entries()) {
     const n = scope.reduce((s, r) => s + r.n, 0);
     const [a, b, diff] = data.mixed.rounds[at][key];
     assert.equal(n, counts[key]);
+    const outcomes = [0, 0, 0, 0, 0];
+    for (const item of scope) seriOutcomes(item).forEach((v, i) => (outcomes[i] += v));
+    assert.equal(outcomes[1] + outcomes[2] + outcomes[4], diff);
+    if (at === 35 && key === 'all') assert.deepEqual(outcomes, [33601, 5050, 4856, 3451, 4827]);
     const groups = seriConfusions(scope, blocks);
     assert.deepEqual(
       [groups[0].a, groups[0].b, groups[0].same],

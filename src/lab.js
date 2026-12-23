@@ -7,7 +7,7 @@ function setupAnalysis() {
   let study;
   function launchStudy(input) {
     $('openAnalysis').click();
-    if (input === 'errors') {
+    if (input === 'errors' || input === 'corpus') {
       at = readAddress(location).epoch;
       $('analysisEpoch').value = at + 1;
     }
@@ -169,6 +169,7 @@ function setupAnalysis() {
     Object.assign(slider, { type: 'range', min, max, step, value: 0 });
     slider.setAttribute('aria-label', label);
     slider.oninput = () => {
+      transformed = null;
       shape[id] = Number(slider.value);
       value.textContent = slider.value + unit;
       heat();
@@ -236,9 +237,10 @@ function setupAnalysis() {
     $('heatNote').textContent =
       sourceName + ' · ' + (useHandwriting ? coach.predictionNote || '현재 학습 설정' : '기본 모델');
     const predict = x => coach.predictAt(taskKind(), x, at, useHandwriting);
-    const pixels = transformInk(source, shape);
+    const changed = Object.values(shape).some(Boolean);
+    const pixels = changed && transformed ? transformed : transformInk(source, shape);
     const baseline = predict(pixels);
-    transformed = Object.values(shape).some(Boolean) ? pixels : null;
+    transformed = changed ? pixels : null;
     const original = transformed ? predict(source) : baseline;
     paint($('beforeInk'), source, [], null, 1);
     paint($('afterInk'), pixels, [], null, 1);
@@ -723,6 +725,13 @@ function setupAnalysis() {
   };
   modal.onclose = () => {
     if (modal.open) return;
+    const query = new URLSearchParams(location.search);
+    if (
+      !modal.dataset.navigating &&
+      (query.has('study') || query.has('compare')) &&
+      lastAddress === location.href
+    )
+      syncAddress();
     study?.close();
     clearTimeout(timer);
     evaluation = null;
@@ -733,6 +742,7 @@ function setupAnalysis() {
     $('testList').replaceChildren();
   };
   $('openAnalysis').onclick = () => {
+    delete modal.dataset.navigating;
     at = epoch;
     selected = glyph;
     pairs = null;

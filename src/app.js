@@ -860,10 +860,25 @@ function syncAddress(push = false, keepURL = false) {
 }
 
 // 회차를 움직이거나 검색할 때마다 뒤로 가기 항목이 늘어나지 않게 한다.
+function studyAddress(study, round) {
+  const url = new URL(location.href);
+  url.hash = 'syllables';
+  url.search = new URLSearchParams({ study, epoch: round + 1 });
+  if (blockMode && !writing) {
+    url.searchParams.set('id', glyph);
+    if (view.level) url.searchParams.set('level', view.level);
+    if (flat) url.searchParams.set('view', 'map');
+  }
+  return url;
+}
 function syncErrorAddress(url) {
   if (location.protocol === 'file:' || location.href === url || lastAddress !== location.href) return;
   const state = { ...history.state, url };
-  if (new URL(location.href).searchParams.get('study') === 'errors') history.replaceState(state, '', url);
+  if (
+    new URL(location.href).searchParams.get('study') === 'errors' ||
+    new URL(url).searchParams.get('study') === 'corpus'
+  )
+    history.replaceState(state, '', url);
   else history.pushState(state, '', url);
   lastAddress = location.href;
 }
@@ -1456,6 +1471,8 @@ function restoreAddress(url, keep = true) {
         tasks[taskKind()].labels,
         query.get('compare'),
         Number(query.get('rng')),
+        query.get('fixed') === '1',
+        Number(query.get('runs') ?? 1),
       );
     } catch {
       return;
@@ -1482,7 +1499,10 @@ function followAddress() {
   blockDownload?.abort('navigate');
   navigation = navigation.then(async () => {
     if (url !== location.href) return;
-    for (const modal of document.querySelectorAll('dialog[open]')) modal.close();
+    for (const modal of document.querySelectorAll('dialog[open]')) {
+      if (modal.id === 'analysis') modal.dataset.navigating = 'true';
+      modal.close();
+    }
     await switchTask(target.all, target.syllables, target.mode, target);
     restoreAddress(url, blockMode === target.syllables && (!fragmentOnly || !location.search));
   });

@@ -97,6 +97,26 @@ for (const [kind, task] of Object.entries(tasks)) {
       }
     return rows;
   };
+  const fixed = comparisonInput(kind, task.labels, letters, 999999, true, 3);
+  assert.throws(() => comparisonInput(kind, task.labels, letters, 0, false, 3));
+  assert.throws(() => comparisonInput(kind, task.labels, letters, 0, true, 9999));
+  const repeated = run(fixed);
+  const trials = [999999, 0, 1].map(seed => ({ ...fixed, runs: 1, seed }));
+  const single = trials.map(run);
+  const validation = comparisonData(fixed).test;
+  for (const input of trials) {
+    const data = comparisonData(input);
+    assert.deepEqual(data.test, validation);
+    const training = new Set(data.train.map(r => JSON.stringify(r.x)));
+    assert.ok(validation.every(r => !training.has(JSON.stringify(r.x))));
+  }
+  for (const r of repeated)
+    for (const key of ['linear', 'mlp']) {
+      const values = single.map(trial => trial[r.e][key].correct);
+      const avg = values.reduce((a, b) => a + b) / 3;
+      assert.equal(r[key].correct, avg);
+      assert.equal(r[key].sd, Math.sqrt(values.reduce((sum, x) => sum + (x - avg) ** 2, 0) / 3));
+    }
   const rows = run(config);
   assert.ok(matchesExperiment('race', rows, experimentScores('race', run(config))));
   assert.notDeepEqual(rows, run({ ...config, seed: 1 }));

@@ -55,6 +55,11 @@ function seriConfusions(letters, blocks) {
   return groups;
 }
 
+function seriOutcomes(r) {
+  const together = r.pairs.find(p => p.guess === r.truth)?.same || 0;
+  return [together, r.a - together, r.b - together, r.same, r.n - r.a - r.b + together - r.same];
+}
+
 function createSeriAnalysis() {
   const details = $('realErrors'),
     search = $('errorSearch'),
@@ -66,25 +71,30 @@ function createSeriAnalysis() {
     loading,
     letters,
     groups,
-    page = 0;
+    page = 0,
+    listPage = 0;
   const metricSelect = $('matrixMetric'),
     part = $('matrixPart');
   const controls = { sort: order, metric: metricSelect, part };
   const term = () => search.value.trim().normalize('NFC');
   function address() {
-    const url = new URL(location.href);
-    url.hash = 'syllables';
-    const q = new URLSearchParams({ study: 'errors', epoch: at + 1 });
+    const url = studyAddress('errors', at);
+    const q = url.searchParams;
     // 공유 주소에는 공개 통계의 완성형 한 글자와 선택지 값만 넣는다.
     if (/^[가-힣]$/.test(term())) q.set('letter', term());
     for (const [key, select] of Object.entries(controls))
       if (select.selectedIndex > 0) q.set(key, select.value);
-    if (page && !term()) q.set('page', page + 1);
+    if (listPage) q.set('page', listPage + 1);
     url.search = q;
     return url.href;
   }
   function sync() {
-    if (!details.open || !$('analysis').open || details.closest('[hidden]')) return;
+    if (!$('analysis').open || details.closest('[hidden]')) return;
+    if (!details.open) {
+      if (new URLSearchParams(location.search).get('study') === 'corpus')
+        syncErrorAddress(studyAddress('corpus', at).href);
+      return;
+    }
     $('errorURL').hidden = true;
     $('errorShareNote').textContent = '';
     try {
@@ -103,7 +113,7 @@ function createSeriAnalysis() {
       if (select.selectedIndex < 0) select.selectedIndex = 0;
     }
     const requested = Number(params.get('page'));
-    page = !search.value && Number.isSafeInteger(requested) && requested > 0 ? requested - 1 : 0;
+    listPage = page = Number.isSafeInteger(requested) && requested > 0 ? requested - 1 : 0;
     details.open = true;
     refresh();
   }
@@ -143,6 +153,103 @@ function createSeriAnalysis() {
     });
     return request;
   }
+  async function decodeRound(data, epoch) {
+    const packed = Uint8Array.from(atob(data.rounds[epoch]), c => c.charCodeAt(0));
+    const stream = new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'));
+    const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+    return seriLetters(bytes, blocks.labels);
+  }
+
+  // 전체 행렬을 메모리에 남기지 않고 글자마다 다섯 유형의 장수만 보관한다.
+  const trends = new Map();
+  const colors = ['#62f6dd', '#88b9ff', '#ff926b', '#e8c274', '#c798fb'];
+  const types = ['둘 다 정답', 'A만 정답', 'B만 정답', '같은 오답', '서로 다른 오답'];
+  const chart = $('outcomeChart');
+  let building = false,
+    scope;
+  function cacheCounts(epoch, items) {
+    trends.set(epoch, new Map(items.map(item => [item.truth, seriOutcomes(item)])));
+  }
+  function totals(counts) {
+    const sum = [0, 0, 0, 0, 0];
+    for (const item of scope) counts.get(item.truth).forEach((n, i) => (sum[i] += n));
+    return sum;
+  }
+  function plotOutcomes() {
+    if (!scope || trends.size !== 36) return;
+    const ctx = chart.getContext('2d');
+    chart.hidden = false;
+    ctx.clearRect(0, 0, chart.width, chart.height);
+    ctx.font = '25px sans-serif';
+    ctx.textAlign = 'center';
+    for (let i = 0; i < 36; i++) {
+      const row = totals(trends.get(i));
+      const size = row.reduce((a, b) => a + b);
+      const x = 16 + i * 28;
+      ctx.globalAlpha = at === i ? 1 : 0.72;
+      let y = 236;
+      row.forEach((n, j) => {
+        const h = (220 * n) / size;
+        ctx.fillStyle = colors[j];
+        ctx.fillRect(x, y - h, 23, h);
+        y -= h;
+      });
+      ctx.globalAlpha = 1;
+      if (at === i) {
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(x - 2, 12, 27, 228);
+      }
+      if ([0, 5, 11, 17, 23, 29, 35].includes(i)) {
+        ctx.fillStyle = '#c1ccdb';
+        ctx.fillText(i + 1, x + 12, 273);
+      }
+    }
+    $('outcomeNote').textContent =
+      '막대 하나가 100%입니다. 누르면 해당 회차로 이동합니다.' +
+      (order.value === 'weak' && !term() ? ' 현재 회차에서 고른 글자들을 36회에 걸쳐 비교합니다.' : '');
+  }
+  chart.onclick = e => {
+    const box = chart.getBoundingClientRect();
+    const i = Math.floor((((e.clientX - box.left) * chart.width) / box.width - 14) / 28);
+    if (i < 0 || i > 35) return;
+    $('analysisEpoch').value = i + 1;
+    $('analysisEpoch').dispatchEvent(new Event('input'));
+  };
+  async function showOutcomes(rows) {
+    scope = rows;
+    const values = totals(trends.get(at));
+    const n = values.reduce((a, b) => a + b);
+    $('outcomeRows').replaceChildren(
+      ...types.map((name, i) => {
+        const tr = document.createElement('tr');
+        cell(tr, name, 'row').style.setProperty('--swatch', colors[i]);
+        cell(tr, formatCount(values[i]) + '장');
+        cell(tr, ((100 * values[i]) / n).toFixed(2) + '%');
+        return tr;
+      }),
+    );
+    $('outcomeRound').textContent = at + 1 + '회차 · ' + formatCount(n) + '장';
+    if (building) return;
+    if (trends.size === 36) return plotOutcomes();
+    building = true;
+    $('outcomeNote').textContent = '36회차 판정 추이를 계산하고 있어요…';
+    $('outcomeRetry').hidden = true;
+    try {
+      const data = await load();
+      for (let j = 0; j < 36; j++) {
+        if (!trends.has(j)) cacheCounts(j, await decodeRound(data, j));
+      }
+      plotOutcomes();
+    } catch {
+      $('outcomeNote').textContent = '판정 추이를 계산하지 못했습니다.';
+      $('outcomeRetry').hidden = false;
+    } finally {
+      building = false;
+    }
+  }
+  $('outcomeRetry').onclick = () => showOutcomes(scope);
+
   async function refresh() {
     if (!details.open || loading === at) return;
     $('errorBody').inert = true;
@@ -153,11 +260,10 @@ function createSeriAnalysis() {
       if (loaded !== epoch) {
         const data = await load();
         if (at !== epoch) return;
-        const packed = Uint8Array.from(atob(data.rounds[epoch]), c => c.charCodeAt(0));
-        const stream = new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'));
-        const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+        const decoded = await decodeRound(data, epoch);
         if (at !== epoch) return;
-        letters = seriLetters(bytes, blocks.labels);
+        letters = decoded;
+        cacheCounts(epoch, letters);
         loaded = epoch;
       }
       const weak = letters.filter(isWeak).length;
@@ -210,7 +316,8 @@ function createSeriAnalysis() {
     ranked.sort((a, b) => sortKey(a) - sortKey(b));
     const rows = text ? ranked.filter(r => r.truth === text) : ranked;
     const pages = Math.ceil(rows.length / pageSize);
-    page = Math.max(0, Math.min(pages - 1, page));
+    listPage = Math.max(0, Math.min(Math.ceil(ranked.length / pageSize) - 1, text ? listPage : page));
+    page = text ? 0 : listPage;
     const valid = /^[가-힣]$/.test(text);
     const filtered = valid && !rows.length && letters.some(r => r.truth === text);
     $('errorUnfilter').hidden = !filtered;
@@ -253,12 +360,15 @@ function createSeriAnalysis() {
     $('rankNav').hidden = pages < 2;
     $('rankBack').disabled = page === 0;
     $('rankNext').disabled = page + 1 >= pages;
+    $('rankJump').max = Math.max(1, pages);
+    $('rankJump').value = page + 1;
     $('rankPage').textContent = page + 1 + ' / ' + pages;
     sync();
     $('errorDetail').hidden = !rows.length;
     if (!rows.length) return;
     $('errorTitle').textContent =
       (text || rows.length + '자') + ' · ' + formatCount(rows.reduce((s, r) => s + r.n, 0)) + '장 분석';
+    showOutcomes(rows);
     groups = seriConfusions(rows, blocks);
     $('errorParts').replaceChildren(
       ...groups.map(group => {
@@ -340,19 +450,27 @@ function createSeriAnalysis() {
     sync();
   };
   function applyFilter() {
-    page = 0;
+    page = listPage;
     filter();
   }
-  search.oninput = order.onchange = applyFilter;
+  search.oninput = applyFilter;
+  order.onchange = () => {
+    listPage = 0;
+    applyFilter();
+  };
+  $('rankGo').onsubmit = event => {
+    event.preventDefault();
+    if (!$('rankJump').checkValidity()) return;
+    page = $('rankJump').valueAsNumber - 1;
+    filter();
+  };
   $('errorUnfilter').onclick = () => {
     order.value = 'low';
     applyFilter();
   };
   $('errorReset').onclick = () => {
     search.value = '';
-    order.value = 'low';
-    page = 0;
-    filter();
+    applyFilter();
   };
   $('rankBack').onclick = () => {
     page--;
@@ -371,9 +489,7 @@ function createSeriAnalysis() {
       !details.closest('[hidden]') &&
       new URLSearchParams(location.search).get('study') === 'errors'
     ) {
-      const url = new URL(location.href);
-      url.search = new URLSearchParams({ study: 'corpus', epoch: at + 1 });
-      syncErrorAddress(url.href);
+      syncErrorAddress(studyAddress('corpus', at).href);
     }
   };
   $('errorRetry').onclick = refresh;
@@ -383,7 +499,7 @@ function createSeriAnalysis() {
     render(epoch) {
       if (epoch === at) return;
       at = epoch;
-      page = 0;
+      page = listPage;
       refresh();
     },
   };

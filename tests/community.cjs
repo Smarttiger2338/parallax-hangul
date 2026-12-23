@@ -6,6 +6,21 @@ const { draft, parse } = require('../src/contribution');
 const { build, labels, blocks, jamo, createFeedback, classifier } = require('../scripts/community.cjs');
 const dir = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'parallax-'));
 
+const validStats = Function(fs.readFileSync('src/study.js', 'utf8') + '\nreturn validPublicStats')();
+const stats = { count: 3, authors: 2, rounds: Array.from({ length: 36 }, () => ({ a: 2, b: 3, diff: 1 })) };
+assert.ok(validStats(stats));
+for (const update of [{ count: -1 }, { authors: 4 }, { authors: 0 }, { rounds: stats.rounds.slice(1) }])
+  assert.ok(!validStats({ ...stats, ...update }));
+for (const row of [
+  null,
+  {},
+  { a: 4, b: 0, diff: 3 },
+  { a: 2, b: 3, diff: 0 },
+  { a: 2, b: 3, diff: 2 },
+  { a: 1, b: 1, diff: 0.5 },
+])
+  assert.ok(!validStats({ ...stats, rounds: stats.rounds.with(12, row) }));
+
 function issue(kind, x, label, number) {
   const data = Buffer.alloc(x.length);
   for (let i = 0; i < x.length; i++) data[i] = Math.round(x[i] * (kind === 'block' ? 9 : 25));

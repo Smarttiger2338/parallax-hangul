@@ -1,5 +1,5 @@
 // 집계는 공개한 체크포인트로 미리 계산한다. 개별 판정에만 추가 가중치가 필요하다.
-function createCorpusComparison(jump) {
+function createCorpusComparison(jump, inputChanged) {
   const names = { block: '합성', real: '실제', mixed: '혼합' };
   const keys = Object.keys(names);
   const alternatives = keys.filter(k => k !== defaultCorpus);
@@ -191,12 +191,16 @@ function createCorpusComparison(jump) {
       }
     }
   };
+  const selectedImage = () => (transformed && $('corpusInput').value === 'changed' ? transformed : original);
   function selectImage() {
-    source = transformed && $('corpusInput').value === 'changed' ? transformed : original;
+    source = selectedImage();
     $('corpusImage').replaceChildren(...(source ? [lessonPreview(source)] : []));
     showAnswers();
   }
-  $('corpusInput').onchange = selectImage;
+  $('corpusInput').onchange = () => {
+    inputChanged();
+    selectImage();
+  };
   $('corpusDraw').onclick = () => {
     $('analysis').close();
     chooseView('write');
@@ -214,11 +218,10 @@ function createCorpusComparison(jump) {
       errors.render(at);
       summary();
       $('corpusName').textContent = image ? name : '한 글자를 써 보세요';
-      if (original !== image || transformed !== variant) {
+      if (original !== image || transformed !== variant || source !== selectedImage()) {
         original = image;
         transformed = variant;
         $('corpusVariant').hidden = !variant;
-        $('corpusInput').value = variant ? 'changed' : 'original';
         selectImage();
       } else showAnswers();
       if (!active && weights.size !== alternatives.length) describeDownload();

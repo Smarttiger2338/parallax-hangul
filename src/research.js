@@ -18,7 +18,7 @@ function inspectLayer(task, image, at, layer) {
   });
 }
 
-function comparisonData({ kind, letters, seed, legacy = false }) {
+function comparisonData({ kind, letters, seed, legacy = false, fixed = false }) {
   let state = seed;
   function random() {
     state = (Math.imul(1664525, state) + 1013904223) >>> 0;
@@ -64,11 +64,35 @@ function comparisonData({ kind, letters, seed, legacy = false }) {
       return { x, points, target };
     });
   }
+  if (fixed) {
+    // 검증 그림을 먼저 예약해 모든 시드의 학습 자료에서 제외한다.
+    state = 0x53455249;
+    const test = batch(16);
+    state = seed;
+    return { train: batch(32), test, random };
+  }
   return { train: batch(32), test: batch(16), random };
 }
 
 // 두 구조에 매 회차 같은 미니배치를 제공한다.
 function trainComparison(input, emit) {
+  if (input.runs > 1) {
+    const runs = Array.from({ length: input.runs }, (_, i) => {
+      const rows = [];
+      trainComparison({ ...input, runs: 1, seed: (input.seed + i) % 1000000 }, row => rows.push(row));
+      return rows;
+    });
+    for (let e = 0; e < 36; e++) {
+      function summary(key) {
+        const values = runs.map(rows => rows[e][key]);
+        const mean = fn => values.reduce((sum, r) => sum + fn(r), 0) / values.length;
+        const correct = mean(r => r.correct);
+        return { correct, loss: mean(r => r.loss), sd: Math.sqrt(mean(r => (r.correct - correct) ** 2)) };
+      }
+      emit({ e, linear: summary('linear'), mlp: summary('mlp') });
+    }
+    return;
+  }
   const { train, test, random } = comparisonData(input);
   const k = input.letters.length,
     n = input.kind === 'block' ? 576 : 400;
@@ -148,7 +172,9 @@ function trainComparison(input, emit) {
   }
 }
 
-function comparisonInput(kind, labels, letters, seed) {
+function comparisonInput(kind, labels, letters, seed, fixed = false, runs = 1) {
+  if (typeof fixed !== 'boolean' || ![1, 3, 5].includes(runs) || (!fixed && runs !== 1))
+    throw Error('여러 시드를 비교하려면 검증 그림을 고정하세요.');
   if (
     typeof letters !== 'string' ||
     letters.length < 2 ||
@@ -160,7 +186,7 @@ function comparisonInput(kind, labels, letters, seed) {
     seed > 999999
   )
     throw Error('서로 다른 글자 2~8개와 0~999999 사이의 정수 시드를 입력하세요.');
-  return { kind, letters, seed };
+  return fixed ? { kind, letters, seed, fixed, runs } : { kind, letters, seed };
 }
 
 function runPair(task, input) {
@@ -190,7 +216,13 @@ function runPair(task, input) {
 function experimentScores(type, rows) {
   return rows.map(row =>
     type === 'race'
-      ? [row.linear.correct, row.linear.loss, row.mlp.correct, row.mlp.loss]
+      ? [
+          row.linear.correct,
+          row.linear.loss,
+          row.mlp.correct,
+          row.mlp.loss,
+          ...(row.linear.sd == null ? [] : [row.linear.sd, row.mlp.sd]),
+        ]
       : row.flatMap(p => [p.label, p.score]),
   );
 }

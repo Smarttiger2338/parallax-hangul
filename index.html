@@ -679,9 +679,35 @@
                 <div class="labLine" id="rankNav">
                   <button class="border" id="rankBack">이전</button><span id="rankPage"></span>
                   <button class="border" id="rankNext">다음</button>
+                  <form id="rankGo">
+                    <input type="number" min="1" required id="rankJump" aria-label="이동할 페이지" />
+                    <button class="border">이동</button>
+                  </form>
                 </div>
                 <div id="errorDetail">
                   <h3 id="errorTitle"></h3>
+                  <h3>두 모델의 판정 변화</h3>
+                  <canvas
+                    id="outcomeChart"
+                    width="1040"
+                    height="288"
+                    hidden
+                    aria-label="36회차별 다섯 가지 판정 비율. 분석 회차를 움직이면 아래 표에서 값을 확인할 수 있습니다."
+                  ></canvas>
+                  <p id="outcomeNote"></p>
+                  <button class="border" id="outcomeRetry" hidden>다시 계산</button>
+                  <table class="corpusTable">
+                    <caption id="outcomeRound"></caption>
+                    <thead>
+                      <tr>
+                        <th>판정</th>
+                        <th>글씨 수</th>
+                        <th>비율</th>
+                      </tr>
+                    </thead>
+                    <tbody id="outcomeRows"></tbody>
+                  </table>
+                  <h3>글자와 구성별 오답</h3>
                   <p>
                     공통 오답은 두 모델이 같은 틀린 글자를 고른 경우입니다. 여러 부분이 틀린 글씨는 해당
                     부분마다 한 번씩 셉니다.
@@ -777,6 +803,13 @@
               <b id="unitName"></b
               ><select id="unitLayer" aria-label="은닉층 선택"></select>
             </div>
+            <label class="labLine" id="unitVariant" hidden
+              >분석할 입력
+              <select id="unitInput">
+                <option value="changed">히트맵 변형본</option>
+                <option value="original">원본</option>
+              </select>
+            </label>
             <p id="unitGuide"></p>
             <div class="studyGrid">
               <div><b>모델 A</b><canvas id="unitsA" aria-label="모델 A 뉴런 활성값"></canvas></div>
@@ -807,8 +840,25 @@
               >비교할 글자<input type="text" id="raceLetters" required maxlength="16" autocomplete="off"
             /></label>
             <label>시드<input type="number" min="0" max="999999" id="raceSeed" value="42" required /></label>
+            <label
+              >검증 그림<select id="raceFixed">
+                <option value="fixed">고정</option>
+                <option value="vary">시드별 생성</option>
+              </select></label
+            >
+            <label
+              >시드 수<select id="raceRuns">
+                <option value="1">1개</option>
+                <option value="3">3개</option>
+                <option value="5">5개</option>
+              </select></label
+            >
             <button class="border">36회 학습</button>
           </form>
+          <p>
+            검증 그림을 고정하면 시작 시드부터 1씩 바꿔 같은 시험을 반복할 수 있어요. 여러 시드를 쓰면 평균과
+            표준편차를 표시합니다.
+          </p>
           <p id="raceStatus" role="status"></p>
           <div class="studyBox" id="raceOutput" hidden>
             <b id="raceTitle"></b>

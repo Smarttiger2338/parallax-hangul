@@ -34,6 +34,28 @@ function studyCard(title, value, note) {
   return card;
 }
 
+function validPublicStats(data) {
+  const size = data?.count;
+  const valid = n => Number.isInteger(n) && n >= 0 && n <= size;
+  return (
+    valid(size) &&
+    size <= 256 &&
+    valid(data.authors) &&
+    (!size || data.authors > 0) &&
+    Array.isArray(data.rounds) &&
+    data.rounds.length === 36 &&
+    data.rounds.every(
+      r =>
+        r &&
+        valid(r.a) &&
+        valid(r.b) &&
+        valid(r.diff) &&
+        r.diff >= Math.abs(r.a - r.b) &&
+        r.diff <= 2 * size - r.a - r.b,
+    )
+  );
+}
+
 function createStudy() {
   let tab = 'field',
     kind,
@@ -45,7 +67,10 @@ function createStudy() {
     request;
   const menu = Array.from($('studyMenu').children);
   const percent = n => (n * 100).toFixed(1) + '%';
-  const corpus = createCorpusComparison(jump);
+  const corpus = createCorpusComparison(jump, () => {
+    $('unitInput').value = $('corpusInput').value;
+    unit = null;
+  });
   function field() {
     $('seri').hidden = kind !== 'block';
     if (kind === 'block') corpus.render(at, source, sourceName, transformed);
@@ -55,6 +80,11 @@ function createStudy() {
     if (stats.mismatch) {
       $('fieldCount').textContent =
         '공개 평가의 모델 버전이 현재 혼합 모델과 달라요. 페이지를 새로고침한 뒤 집계를 다시 확인하세요.';
+      return;
+    }
+    if (stats.invalid) {
+      $('fieldCount').textContent =
+        '공개 평가 집계에 빠지거나 잘못된 값이 있어요. 집계 새로고침으로 다시 시도하세요.';
       return;
     }
     if (stats.error) {
@@ -95,8 +125,7 @@ function createStudy() {
         stats = { mismatch: true };
         return;
       }
-      if (!Number.isInteger(data.count) || data.rounds.length !== 36) throw Error();
-      stats = data;
+      stats = validPublicStats(data) ? data : { invalid: true };
     } catch {
       if (request !== controller) return;
       stats = { error: true };
@@ -109,6 +138,10 @@ function createStudy() {
     }
   }
   $('fieldReload').onclick = reload;
+  window.addEventListener('online', () => {
+    if ($('analysis').open && !$('study').hidden && tab === 'field' && (stats?.error || stats?.invalid))
+      reload();
+  });
   $('fieldStart').onclick = () => choose('pair');
   let layer = 0,
     unit = null,
@@ -126,6 +159,11 @@ function createStudy() {
     unit = Number(e.target.value) - 1;
     drawMaps();
   };
+  $('unitInput').onchange = () => {
+    $('corpusInput').value = $('unitInput').value;
+    unit = null;
+    neurons();
+  };
   function neurons() {
     $('unitEmpty').hidden = !!source;
     $('unitBody').hidden = !source;
@@ -135,12 +173,15 @@ function createStudy() {
       ...sizes.map((n, i) => new Option('은닉층 ' + (i + 1) + ' · ' + n + '개', i)),
     );
     $('unitLayer').value = layer;
-    $('unitImage').replaceChildren(lessonPreview(source));
-    $('unitName').textContent = sourceName;
+    $('unitVariant').hidden = !transformed;
+    const changed = transformed && $('unitInput').value === 'changed';
+    const pixels = changed ? transformed : source;
+    $('unitImage').replaceChildren(lessonPreview(pixels));
+    $('unitName').textContent = sourceName + (transformed ? (changed ? ' · 변형본' : ' · 원본') : '');
     $('unitGuide').textContent =
       (kind === 'binary' ? 'tanh · 보라색은 음수입니다.' : 'ReLU · 어두운 칸의 값은 0입니다.') +
       ' 밝을수록 절댓값이 큽니다. 칸을 선택하고 회차를 바꿔 보세요.';
-    maps = inspectLayer(tasks[kind], source, at, layer);
+    maps = inspectLayer(tasks[kind], pixels, at, layer);
     const strength = Array.from(maps[0].values, (x, i) => Math.abs(x) + Math.abs(maps[1].values[i]));
     if (unit === null) unit = strength.indexOf(Math.max(...strength));
     $('unitSlider').max = sizes[layer];
@@ -231,14 +272,31 @@ function createStudy() {
     $('analysisEpoch').value = j + 1;
     $('analysisEpoch').dispatchEvent(new Event('input'));
   }
+  function syncRuns() {
+    const fixed = $('raceFixed').value === 'fixed';
+    if (!fixed) $('raceRuns').value = '1';
+    $('raceRuns').disabled = !fixed || running;
+  }
+  function raceName(input) {
+    const seeds = Array.from({ length: input.runs || 1 }, (_, i) => (input.seed + i) % 1000000);
+    return input.letters + ' · 시드 ' + seeds.join(', ') + (input.fixed ? ' · 검증 고정' : ' · 시드별 검증');
+  }
+  function accuracy(r, n) {
+    return r.sd == null
+      ? percent(r.correct / n)
+      : '평균 ' + percent(r.correct / n) + ' · 표준편차 ' + ((r.sd * 100) / n).toFixed(2) + '%p';
+  }
   function raceChanged() {
     return (
       race &&
       (race.input.letters !== $('raceLetters').value.trim().normalize('NFC') ||
-        race.input.seed !== $('raceSeed').valueAsNumber)
+        race.input.seed !== $('raceSeed').valueAsNumber ||
+        !!race.input.fixed !== ($('raceFixed').value === 'fixed') ||
+        (race.input.runs || 1) !== Number($('raceRuns').value))
     );
   }
   $('raceForm').oninput = () => {
+    syncRuns();
     $('fileMessage').textContent = '';
     $('studyURL').hidden = true;
     $('raceStatus').textContent = !race
@@ -254,15 +312,15 @@ function createStudy() {
     if ($('raceOutput').hidden) return;
     const { input, rows } = race;
     const n = input.letters.length * 16;
-    $('raceTitle').textContent = input.letters + ' · 시드 ' + input.seed + ' · ' + (at + 1) + '회차';
+    $('raceTitle').textContent = raceName(input) + ' · ' + (at + 1) + '회차';
     const keys = ['linear', 'mlp'];
     $('raceCards').replaceChildren(
       ...keys.map((k, i) => {
         const r = rows[at][k];
         return studyCard(
           i ? '은닉층 1개 · 점선' : '선형 · 실선',
-          percent(r.correct / n),
-          r.correct + '/' + n + ' 정답 · 손실 ' + r.loss.toFixed(3),
+          accuracy(r, n),
+          (input.runs > 1 ? r.correct.toFixed(2) : r.correct) + '/' + n + ' 정답 · 손실 ' + r.loss.toFixed(3),
         );
       }),
     );
@@ -273,7 +331,10 @@ function createStudy() {
     const gap = rows[at].linear.correct - rows[at].mlp.correct;
     $('raceReadout').textContent =
       (gap
-        ? (gap > 0 ? '선형 모델' : '신경망') + '이 ' + Math.abs(gap) + '장 더 맞혔어요.'
+        ? (gap > 0 ? '선형 모델' : '신경망') +
+          '이 ' +
+          (input.runs > 1 ? '평균 ' + Math.abs(gap).toFixed(2) : Math.abs(gap)) +
+          '장 더 맞혔어요.'
         : '두 구조의 정답 수가 같습니다.') + ' 그래프를 눌러 회차를 바꿔 보세요.';
   }
   async function compare(input, imported) {
@@ -298,13 +359,22 @@ function createStudy() {
       );
       if (sessionKey !== key) return;
       if (imported) {
+        if (imported.id !== importId) {
+          status.textContent = '';
+          return;
+        }
         status.textContent = '파일 재현 완료';
         finishReplay(imported, { input, rows });
         return;
       }
       race = { input, rows };
       status.textContent =
-        '학습 완료 · ' + input.letters.length * 32 + '장 학습 · ' + input.letters.length * 16 + '장 검증';
+        '학습 완료 · ' +
+        (input.runs > 1 ? '시드마다 ' : '') +
+        input.letters.length * 32 +
+        '장 학습 · ' +
+        input.letters.length * 16 +
+        '장 검증';
       raceResults();
       $('studyURL').hidden = true;
       sharing();
@@ -314,6 +384,7 @@ function createStudy() {
       running = false;
       sharing();
       for (const el of form.elements) el.disabled = false;
+      syncRuns();
     }
   }
   $('raceForm').onsubmit = event => {
@@ -324,6 +395,8 @@ function createStudy() {
         tasks[kind].labels,
         $('raceLetters').value.trim().normalize('NFC'),
         $('raceSeed').valueAsNumber,
+        $('raceFixed').value === 'fixed',
+        Number($('raceRuns').value),
       );
       compare(input);
     } catch (err) {
@@ -472,7 +545,10 @@ function createStudy() {
     return kind === 'block' ? blockModelId : kind + '-' + trainingKey(config, kind);
   }
   const current = () => (tab === 'pair' ? pair : raceChanged() ? null : race);
-  const version = type => (type === 'pair' ? modelKey() : 'linear-relu24-v2');
+  function version(type) {
+    if (type === 'pair') return modelKey();
+    return race.input.fixed ? 'linear-relu24-v3' : 'linear-relu24-v2';
+  }
   function sharing() {
     const show = tab === 'race' || tab === 'pair';
     $('exchange').hidden = !show;
@@ -480,7 +556,7 @@ function createStudy() {
     $('fileHint').textContent =
       tab === 'pair'
         ? '저장하는 JSON에 두 글씨의 픽셀과 정답, 36회 결과가 포함됩니다. 파일을 전달하면 상대방도 글씨를 볼 수 있어요. 같은 모드와 학습 설정에서 재현하세요.'
-        : '링크는 글자와 시드, 회차만 담습니다. JSON 파일로는 36회 결과가 일치하는지도 확인할 수 있어요.';
+        : '링크에 글자와 시드, 검증 조건, 회차를 담습니다. JSON 파일로는 36회 결과가 일치하는지도 확인할 수 있어요.';
     if (tab === 'pair' && kind === 'block')
       $('fileHint').textContent += ' 이전 합성 모델 파일은 원래 모델을 불러와 혼합 모델과 비교합니다.';
     $('raceLink').hidden = tab !== 'race';
@@ -492,7 +568,9 @@ function createStudy() {
     const { input, rows, samples } = result;
     $('replayTitle').textContent =
       (mixed ? '합성 모델 파일 · ' : '파일 · ') +
-      (tab === 'race' ? input.letters + ' · 시드 ' + input.seed : input.label);
+      replay.name +
+      ' · ' +
+      (tab === 'race' ? raceName(input) : input.label);
     $('replayNote').textContent =
       (matched ? '36회 결과 일치' : '저장된 결과와 차이가 있습니다. 다시 계산한 수치를 표시합니다.') +
       ' · ' +
@@ -510,7 +588,13 @@ function createStudy() {
         const key = i ? 'mlp' : 'linear',
           title = i ? '은닉층 1개' : '선형';
         const score = r => r.rows[at][key].correct / (r.input.letters.length * 16);
-        cards.push(studyCard(title, percent(score(result)), '손실 ' + rows[at][key].loss.toFixed(3)));
+        cards.push(
+          studyCard(
+            title,
+            accuracy(rows[at][key], input.letters.length * 16),
+            '손실 ' + rows[at][key].loss.toFixed(3),
+          ),
+        );
         if (current()) diff.push(title + ' ' + delta(score(race), score(result)));
       } else {
         const title = i ? 'B' : 'A',
@@ -554,11 +638,14 @@ function createStudy() {
       ? '위에서 내 실험을 실행하면 차이를 비교할 수 있습니다.'
       : !same
         ? '같은 글자를 선택하면 차이를 비교할 수 있습니다.'
-        : (mixed ? '필체 차이 · 혼합 모델끼리 비교 · ' : '') +
-          '파일 − 내 실험 · ' +
-          (tab === 'race' ? '검증 정확도' : '학습 후 정답 점수') +
-          ' · ' +
-          diff.join(' / ');
+        : tab === 'race' &&
+            (legacy || !!input.fixed !== !!own.input.fixed || (!input.fixed && input.seed !== own.input.seed))
+          ? '파일과 내 실험의 검증 그림이 다를 수 있어 차이를 표시하지 않습니다. 같은 글자로 검증 그림을 고정하세요.'
+          : (mixed ? '필체 차이 · 혼합 모델끼리 비교 · ' : '') +
+            '파일 − 내 실험 · ' +
+            (tab === 'race' ? '검증 정확도' : '학습 후 정답 점수') +
+            ' · ' +
+            diff.join(' / ');
   }
   $('saveStudy').onclick = () => {
     if (!current()) return;
@@ -584,6 +671,10 @@ function createStudy() {
       tab === 'race' && race === shared && !raceChanged() && !running && at === round;
     const url = new URL(location.href);
     url.search = new URLSearchParams({ compare: race.input.letters, rng: race.input.seed, epoch: at + 1 });
+    if (race.input.fixed) {
+      url.searchParams.set('fixed', '1');
+      url.searchParams.set('runs', race.input.runs);
+    }
     url.hash = kind === 'block' ? 'syllables' : kind === 'jamo' ? 'vol' : 'binary';
     try {
       await navigator.clipboard.writeText(url.href);
@@ -596,15 +687,30 @@ function createStudy() {
       box.select();
     }
   };
-  $('forgetReplay').onclick = () => {
+  let importId = 0;
+  function clearReplay() {
+    importId++;
+    if (replay?.type === 'race') $('raceStatus').textContent = '';
+    for (const id of [
+      'replayTitle',
+      'replayNote',
+      'replayResults',
+      'replayDelta',
+      'mixedCards',
+      'mixedDelta',
+    ])
+      $(id).replaceChildren();
     replay = null;
     $('replayImages').replaceChildren();
+    $('fileMessage').textContent = '';
     sharing();
-  };
+  }
+  $('forgetReplay').onclick = clearReplay;
   $('readStudy').onclick = () => $('studyFile').click();
   function finishReplay(file, result, mixed) {
     replay = {
       type: file.type,
+      name: file.name,
       legacy: file.type === 'race' && file.version === 'linear-relu24-v1',
       matched: matchesExperiment(file.type, result.rows, file.scores),
       result,
@@ -642,6 +748,8 @@ function createStudy() {
     const [file] = event.target.files;
     event.target.value = '';
     if (!file || running) return;
+    clearReplay();
+    const id = importId;
     const type = tab,
       key = sessionKey;
     const message = $('fileMessage');
@@ -649,18 +757,44 @@ function createStudy() {
     try {
       if (file.size > 32768) throw Error();
       const f = JSON.parse(await file.text());
-      if (key !== sessionKey || tab !== type || !$('analysis').open || running) return;
+      if (id !== importId || key !== sessionKey || tab !== type || !$('analysis').open || running) return;
       if (f.format !== 'parallax-study-v1' || !Number.isInteger(f.epoch) || f.epoch < 1 || f.epoch > 36)
         throw Error();
       if (f.type !== tab || f.input.kind !== kind) {
         message.textContent = '파일을 만든 글자 모드와 실험 종류를 선택한 뒤 다시 불러오세요.';
         return;
       }
+      f.id = id;
+      f.name = file.name;
+      const fixed = f.version === 'linear-relu24-v3';
+      if (tab === 'race' && typeof f.input.letters !== 'string') throw Error();
+      const width = tab === 'pair' ? 8 : fixed && f.input.runs > 1 ? 6 : 4;
+      if (
+        !Array.isArray(f.scores) ||
+        f.scores.length !== 36 ||
+        !f.scores.every(
+          row =>
+            Array.isArray(row) &&
+            row.length === width &&
+            row.every((v, i) => {
+              if (tab === 'pair' && i % 2 === 0) return tasks[kind].labels.includes(v);
+              if (!Number.isFinite(v) || v < 0) return false;
+              if (tab === 'pair') return v <= 1;
+              if (i === 1 || i === 3) return true;
+              return (width === 6 || Number.isInteger(v)) && v <= 16 * f.input.letters.length;
+            }),
+        )
+      )
+        throw Error();
       if (tab === 'pair' && kind === 'block' && f.version === 'block-v2') {
         const { label, train, test } = f.input;
         return await replayLegacy(f, { kind, label, train, test });
       }
-      if (f.version !== version(tab) && !(tab === 'race' && f.version === 'linear-relu24-v1')) {
+      if (
+        tab === 'pair'
+          ? f.version !== modelKey()
+          : !['linear-relu24-v1', 'linear-relu24-v2', 'linear-relu24-v3'].includes(f.version)
+      ) {
         message.textContent = '모델 버전 또는 학습 설정이 달라요. 저장할 때와 같은 설정에서 열어 주세요.';
         return;
       }
@@ -668,9 +802,21 @@ function createStudy() {
         const { label, train, test } = f.input;
         finishReplay(f, runPair(tasks[kind], { kind, label, train, test }));
       } else {
-        await compare(comparisonInput(kind, tasks[kind].labels, f.input.letters, f.input.seed), f);
+        if (fixed && (f.input.fixed !== true || ![1, 3, 5].includes(f.input.runs))) throw Error();
+        await compare(
+          comparisonInput(
+            kind,
+            tasks[kind].labels,
+            f.input.letters,
+            f.input.seed,
+            fixed,
+            fixed ? f.input.runs : 1,
+          ),
+          f,
+        );
       }
     } catch {
+      if (id !== importId) return;
       message.textContent = '32KB 이하의 PARALLAX 실험 결과 JSON 파일을 확인하세요.';
     }
   };
@@ -685,7 +831,10 @@ function createStudy() {
     sharing();
   }
   function choose(next) {
-    if (next !== tab) cancelLegacy();
+    if (next !== tab) {
+      importId++;
+      cancelLegacy();
+    }
     tab = next;
     $('fileMessage').textContent = '';
     $('studyURL').hidden = true;
@@ -699,13 +848,17 @@ function createStudy() {
   }
   menu.forEach(b => (b.onclick = () => choose(b.dataset.study)));
   function render(epoch, image, name, variant) {
+    if (image !== source || transformed !== variant) {
+      unit = null;
+      $('unitInput').value = $('corpusInput').value = variant ? 'changed' : 'original';
+    }
     transformed = variant;
     if (at !== epoch) {
       $('studyURL').hidden = true;
       if (tab === 'race') $('fileMessage').textContent = '';
     }
     at = epoch;
-    if (image !== source) unit = null;
+
     source = image;
     sourceName = name;
     kind = taskKind();
@@ -737,6 +890,9 @@ function createStudy() {
     choose('race');
     $('raceLetters').value = input.letters;
     $('raceSeed').value = input.seed;
+    $('raceFixed').value = input.fixed ? 'fixed' : 'vary';
+    $('raceRuns').value = input.runs || 1;
+    syncRuns();
     compare(input);
   }
   return {
@@ -744,6 +900,7 @@ function createStudy() {
     launch,
     syncErrors: corpus.errors.sync,
     close() {
+      importId++;
       cancelLegacy();
       corpus.close();
       request?.abort();
