@@ -50,11 +50,14 @@ async function checkRecovery() {
         terminated = true;
       }
     };
+    let local = 0;
     const result = await runTraining([], trainBinary, {}, null, {
+      onLocal: () => local++,
       idleMs: 50,
       steps: () => expected,
     });
     assert.ok(terminated, fault);
+    assert.equal(local, 1, fault);
     assert.deepEqual(result, expected, fault);
   }
 }

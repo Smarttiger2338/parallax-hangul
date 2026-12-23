@@ -81,6 +81,10 @@
     <noscript>PARALLAX를 실행하려면 JavaScript가 필요합니다.</noscript>
     <div id="loading" hidden>
       <span id="loadingMessage" role="status"></span>
+      <div id="trainingStatus" hidden>
+        <progress id="trainingProgress" max="36" value="0" aria-label="학습 회차"></progress>
+        <span id="trainingHint" role="status"></span>
+      </div>
       <div id="blockLoading" hidden>
         <progress id="modelProgress" max="100" aria-label="완성형 모델 다운로드"></progress>
         <span id="modelBytes"></span>
@@ -1089,37 +1093,42 @@
           <svg><use href="#close" /></svg>
         </button>
       </div>
-      <p>
-        혼합 모델 36회차에 손글씨 396장과 기존 자료로 학습한 보조 분류기를 붙였습니다. 개인·공동 학습은
-        비교에서 제외합니다.
-      </p>
-      <div id="focusInput" class="tip"></div>
-      <h3>검증 자료별 정답 수</h3>
-      <label for="focusSet">검증 자료</label>
-      <select id="focusSet">
-        <option value="pe92">PE92 · 새 손글씨</option>
-        <option value="seri95">SERI95 · 기존 손글씨</option>
-        <option value="synthetic">합성 글씨</option>
-      </select>
-      <p id="focusSummary" aria-live="polite"></p>
-      <table>
-        <caption>
-          앙상블 정답 수
-        </caption>
-        <thead>
-          <tr>
-            <th>글자</th>
-            <th>장수</th>
-            <th>기본</th>
-            <th>보강</th>
-          </tr>
-        </thead>
-        <tbody id="focusRows"></tbody>
-      </table>
-      <p class="fine">
-        SERI95 결과를 보고 다섯 글자를 골랐습니다. PE92 검증용 다섯 글자는 49장으로 표본이 작습니다. 다른
-        글자에서 오답이 늘 수 있어 보강 판정은 이 창에서만 보여 줍니다.
-      </p>
+      <p id="focusStatus" role="status"></p>
+      <button class="border" id="retryFocus" hidden>다시 시도</button>
+      <div id="focusContent" hidden>
+        <p>
+          혼합 모델 36회차에 손글씨 396장과 기존 자료로 학습한 보조 분류기를 붙였습니다. 개인·공동 학습은
+          비교에서 제외합니다.
+        </p>
+        <div id="focusInput" class="tip"></div>
+        <h3>검증 자료별 정답 수</h3>
+        <label for="focusSet">검증 자료</label>
+        <select id="focusSet">
+          <option value="pe92">PE92 · 새 손글씨</option>
+          <option value="seri95">SERI95 · 기존 손글씨</option>
+          <option value="synthetic">합성 글씨</option>
+        </select>
+        <p id="focusSummary" aria-live="polite"></p>
+        <table>
+          <caption>
+            앙상블 정답 수
+          </caption>
+          <thead>
+            <tr>
+              <th>글자</th>
+              <th>장수</th>
+              <th>기본</th>
+              <th>보강</th>
+            </tr>
+          </thead>
+          <tbody id="focusRows"></tbody>
+        </table>
+        <p class="fine" id="focusPair"></p>
+        <p class="fine">
+          SERI95 결과를 보고 다섯 글자를 골랐습니다. PE92 검증용 다섯 글자는 49장으로 표본이 작습니다. 다른
+          글자에서 오답이 늘 수 있어 보강 판정은 이 창에서만 보여 줍니다.
+        </p>
+      </div>
     </dialog>
     <dialog id="publicTest" aria-labelledby="publicTitle">
       <div class="row">
@@ -1471,8 +1480,8 @@
     <script src="src/contribution.js"></script>
     <script src="src/community.js"></script>
     <script src="src/coach.js"></script>
-    <script src="src/focus-weights.js"></script>
-    <script src="src/focus.js"></script>
+    <script id="focusWeights" type="application/json" data-src="src/focus-weights.js"></script>
+    <script id="focusSource" type="application/json" data-src="src/focus.js"></script>
     <script src="src/training.js"></script>
     <script src="src/analysis.js"></script>
     <script src="src/research.js"></script>

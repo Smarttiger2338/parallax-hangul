@@ -25,6 +25,7 @@ function createCoach({ tasks, redraw, format, custom }) {
   function status(message = '') {
     get('lessonMessage').textContent = message;
     get('lessonMessage').hidden = !message;
+    if (message) get('coach').scrollTop = 0;
   }
 
   function clearReport() {
@@ -350,7 +351,8 @@ function createCoach({ tasks, redraw, format, custom }) {
     }
   }
   input.oninput = () => {
-    status();
+    clearReport();
+    get('coach').scrollTop = 0;
     if (!draft || !image) return;
     // 저장된 정답과 다른 내용을 입력 중이라면 다른 탭의 수정으로 덮어쓰지 않는다.
     const data = current.adapter.encode(image);

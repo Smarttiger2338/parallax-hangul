@@ -488,8 +488,11 @@ function showSuggestions(current, combined) {
         button.type = 'button';
         button.textContent = label;
         button.setAttribute('aria-label', label + ' 정답 입력');
+        // 회차가 바뀌면 후보 버튼이 교체되므로 클릭이 끝나기 전에 재생을 멈춘다.
+        button.onpointerdown = button.onfocus = stop;
         button.onclick = () => {
           if ($('truth').disabled || panel.hidden) return;
+          stop();
           $('truth').value = label;
           $('truth').dispatchEvent(new Event('input', { bubbles: true }));
         };
@@ -1042,10 +1045,55 @@ function dialog(id) {
 }
 document.querySelectorAll('.dismiss').forEach(b => (b.onclick = () => b.closest('dialog').close()));
 $('about').onclick = () => dialog('info');
-$('openFocus').onclick = () => {
-  showFocus(blockAtlas, results && !sampleName ? ink : null);
-  dialog('focusDialog');
-};
+function loadFocusScript(id, ready) {
+  if (ready()) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    const timer = setTimeout(() => finish(false), 30000);
+    function finish(ok) {
+      clearTimeout(timer);
+      script.onload = script.onerror = null;
+      script.remove();
+      if (ok) resolve();
+      else reject(Error(id));
+    }
+    script.onload = () => finish(ready());
+    script.onerror = () => finish(false);
+    script.src = $(id).dataset.src;
+    document.head.append(script);
+  });
+}
+
+let loadingFocus = false;
+async function openFocus() {
+  if (!$('focusDialog').open) dialog('focusDialog');
+  if (loadingFocus) return;
+  loadingFocus = true;
+  const status = $('focusStatus');
+  $('focusContent').hidden = $('retryFocus').hidden = true;
+  status.hidden = false;
+  status.textContent = '보강 모델을 불러오는 중입니다.';
+  try {
+    await loadFocusScript('focusSource', () => typeof showFocus === 'function');
+    await loadFocusScript(
+      'focusWeights',
+      () =>
+        typeof focusModel !== 'undefined' &&
+        focusModel?.heads?.length === 2 &&
+        focusModel.guards?.length === 2,
+    );
+    if (!$('focusDialog').open) return;
+    showFocus(blockAtlas, results && !sampleName ? ink : null);
+    status.hidden = true;
+    $('focusContent').hidden = false;
+  } catch {
+    status.textContent = '보강 비교를 불러오지 못했습니다. 입력한 글씨는 그대로 남아 있습니다.';
+    $('retryFocus').hidden = false;
+  } finally {
+    loadingFocus = false;
+  }
+}
+$('openFocus').onclick = $('retryFocus').onclick = openFocus;
 let savedDrawing = null;
 function updateSaveButtons() {
   const busy = writing && (!results || coach.restoring || coach.restoreFailed);
@@ -1423,6 +1471,37 @@ function exportCsv(detail) {
   download(new Blob(['\ufeff' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8' }), 'predictions.csv');
 }
 
+async function trainWithProgress(name, deps, run, input, steps) {
+  const progress = $('trainingProgress');
+  const hint = $('trainingHint');
+  let local = false,
+    slow;
+  function update(n) {
+    clearTimeout(slow);
+    progress.value = n;
+    $('loadingMessage').textContent = name + ' 학습 중　' + n + ' / 36';
+    hint.textContent = local ? '이 기기에서 직접 계산하고 있습니다.' : '';
+    if (n < 36)
+      slow = setTimeout(() => {
+        hint.textContent = n + 1 + '회차를 계산 중입니다. 기기 성능에 따라 시간이 더 걸릴 수 있어요.';
+      }, 8000);
+  }
+  $('trainingStatus').hidden = false;
+  update(0);
+  try {
+    return await runTraining(deps, run, input, update, {
+      steps,
+      onLocal() {
+        local = true;
+        update(0);
+      },
+    });
+  } finally {
+    clearTimeout(slow);
+    $('trainingStatus').hidden = true;
+  }
+}
+
 async function train(mode = currentView(), requestedId = initialLetterId) {
   stop();
   busy('두 모델 학습 중');
@@ -1433,15 +1512,7 @@ async function train(mode = currentView(), requestedId = initialLetterId) {
   record = null;
   if (isMulticlass) {
     const next = await trainedFrames('jamo', config, () =>
-      runTraining(
-        [rasterInk, createJamo],
-        trainJamo,
-        config,
-        epochNumber => {
-          $('loadingMessage').textContent = '자모 51종 학습 중　' + epochNumber + ' / 36';
-        },
-        { steps: jamo.atlasSteps },
-      ),
+      trainWithProgress('자모 51종', [rasterInk, createJamo], trainJamo, config, jamo.atlasSteps),
     );
     if (next !== letterFrames) atlas = createAtlas(jamo, next);
     letterFrames = next;
@@ -1453,9 +1524,9 @@ async function train(mode = currentView(), requestedId = initialLetterId) {
     }
   } else {
     const next = await trainedFrames('binary', config, () =>
-      runTraining([createLab], trainBinary, { fixture, config }, null, {
-        steps: input => lab.trainingSteps(input.fixture, input.config),
-      }),
+      trainWithProgress('ㅁ · ㅇ', [createLab], trainBinary, { fixture, config }, input =>
+        lab.trainingSteps(input.fixture, input.config),
+      ),
     );
     if (next !== frames) {
       frames = next;

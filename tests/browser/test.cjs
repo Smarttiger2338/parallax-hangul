@@ -25,6 +25,28 @@ async function stroke(page, from, to) {
   await page.mouse.up();
 }
 
+// 각 회차가 끝날 때마다 대기 시간을 새로 잰다. 이미 저장된 학습 결과는 바로 통과한다.
+async function waitForTraining(page, selector) {
+  let last = -1;
+  for (;;) {
+    const state = await page.waitForFunction(
+      ({ selector, last }) => {
+        const ready = document.querySelector(selector);
+        if (ready?.getClientRects().length && document.getElementById('loading').hidden) return 'ready';
+        const progress = document.getElementById('trainingProgress');
+        if (progress.getClientRects().length && progress.value !== last) return String(progress.value);
+        return false;
+      },
+      { selector, last },
+      { timeout: 130000 },
+    );
+    const value = await state.jsonValue();
+    await state.dispose();
+    if (value === 'ready') return;
+    last = Number(value);
+  }
+}
+
 async function checkSuggestions(page, origin) {
   await page.goto(origin + '/?epoch=36#write-block');
   const choices = page.locator('#answerChoices button');
@@ -44,12 +66,22 @@ async function checkSuggestions(page, origin) {
   await page.fill('#truth', '힣');
   assert.equal(await page.locator('#answerChoices [aria-pressed=true]').count(), 0);
   await page.setViewportSize({ width: 320, height: 640 });
+  for (const file of ['focus', 'focus-weights'])
+    await page.route('**/' + file + '.js*', route => route.abort(), { times: 1 });
   await page.click('#openFocus');
+  for (let failure = 0; failure < 2; failure++) {
+    await page.locator('#retryFocus').waitFor();
+    assert.match(await page.textContent('#focusStatus'), /불러오지 못했습니다/);
+    assert.ok(await page.isHidden('#focusContent'));
+    await page.click('#retryFocus');
+  }
+  await page.locator('#focusContent').waitFor();
   assert.match(await page.textContent('#focusInput'), /앙상블.*→/);
   assert.equal(await page.locator('#focusRows tr').count(), 8);
   assert.match(await page.textContent('#focusSummary'), /49장.*30 → 32/);
   await page.selectOption('#focusSet', 'seri95');
   assert.match(await page.textContent('#focusSummary'), /496장.*286 → 313/);
+  assert.match(await page.textContent('#focusPair'), /‘될’ 100장.*69 → 69/);
   assert.ok(await page.locator('#focusDialog').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
   await page.click('#focusDialog .dismiss');
   assert.equal(await page.inputValue('#truth'), '힣');
@@ -65,11 +97,40 @@ async function checkSuggestions(page, origin) {
       );
     }),
   );
+  const visibleInCoach = id =>
+    page.locator('#coach').evaluate((el, id) => {
+      const panel = el.getBoundingClientRect();
+      const row = document.getElementById(id).getBoundingClientRect();
+      return row.height > 0 && row.top >= panel.top && row.bottom <= panel.bottom;
+    }, id);
+  const correction = await choices.last().textContent();
+  await choices.last().click();
+  assert.equal(await page.inputValue('#truth'), correction);
+  assert.ok(await visibleInCoach('truth'));
+  assert.ok(await page.isHidden('#lessonResult'));
+  await page.click('#teachNow');
+  await page.locator('#lessonMessage').filter({ hasText: '정답 수정 완료' }).waitFor();
+  assert.ok(await visibleInCoach('truth'));
+  assert.ok(await visibleInCoach('lessonMessage'));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.click('#play');
+  await choices.first().focus();
+  assert.equal(await page.getAttribute('#play', 'aria-label'), '학습 회차 재생');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.inputValue('#truth'), await choices.first().textContent());
+  await page.click('#play');
+  await choices.first().hover();
+  await page.mouse.down();
+  const down = await choices.first().textContent();
+  assert.equal(await page.getAttribute('#play', 'aria-label'), '학습 회차 재생');
+  await page.mouse.up();
+  assert.equal(await page.inputValue('#truth'), down);
+  await page.setViewportSize({ width: 320, height: 640 });
   await page.click('#erase');
   assert.ok(await page.isHidden('#suggestions'));
   for (const path of ['?epoch=36#draw', '?view=draw&epoch=36#binary']) {
     await page.goto(origin + '/' + path);
-    await page.locator('#ink').waitFor({ timeout: 60000 });
+    await waitForTraining(page, '#ink');
     await stroke(page, [0.35, 0.2], [0.35, 0.68]);
     assert.ok(await page.isHidden('#openFocus'));
     if (path.endsWith('binary')) assert.deepEqual((await choices.allTextContents()).sort(), ['ㅁ', 'ㅇ']);
@@ -281,7 +342,7 @@ async function checkLoading(page, origin) {
     };
   });
   await page.click('#skipBlocks');
-  await page.locator('#allLetters[aria-pressed=true]').waitFor({ timeout: 60000 });
+  await waitForTraining(page, '#allLetters[aria-pressed=true]');
   assert.deepEqual(
     await page.evaluate(() => window.jamoEpochs),
     Array.from({ length: 36 }, (_, i) => i),
@@ -297,17 +358,23 @@ async function checkLoading(page, origin) {
 
 async function checkLocalTraining(page, origin) {
   await page.addInitScript(() => Object.defineProperty(window, 'Worker', { value: undefined }));
-  await page.goto(origin + '/?epoch=36#vol');
+  await page.goto(origin + '/?epoch=36#vol', { waitUntil: 'domcontentloaded' });
   // 한 번에 36회차를 모두 계산하면 브라우저가 중간 진행률을 표시할 수 없다.
   await page.waitForFunction(
     () => {
       const match = document.getElementById('loadingMessage')?.textContent.match(/(\d+) \/ 36/);
-      return match && Number(match[1]) < 36;
+      return (
+        match &&
+        Number(match[1]) > 0 &&
+        Number(match[1]) < 36 &&
+        document.getElementById('trainingProgress').value === Number(match[1]) &&
+        document.getElementById('trainingHint').textContent.includes('직접 계산')
+      );
     },
     null,
-    { timeout: 60000 },
+    { timeout: 130000 },
   );
-  await page.locator('#letterFilter').waitFor({ timeout: 60000 });
+  await waitForTraining(page, '#letterFilter');
   assert.match(await page.textContent('#loadingMessage'), /36 \/ 36$/);
 }
 
@@ -347,7 +414,7 @@ async function checkMistakeLinks(page, origin) {
     ['epoch=35&group=-3#vol', '#letterFilter', 'all'],
   ]) {
     await page.goto(origin + '/?' + query);
-    await page.locator(filter).waitFor({ timeout: 60000 });
+    await waitForTraining(page, filter);
     await page.click('#write');
     assert.ok(!new URL(page.url()).searchParams.has('id'));
     await page.click('#openAnalysis');

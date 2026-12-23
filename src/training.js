@@ -1,5 +1,11 @@
 // file://로 열었을 때도 워커를 쓸 수 있도록 필요한 함수만 Blob에 넣는다.
-async function runTraining(dependencies, run, input, progress, { signal, steps, idleMs = 120000 } = {}) {
+async function runTraining(
+  dependencies,
+  run,
+  input,
+  progress,
+  { signal, steps, idleMs = 120000, onLocal } = {},
+) {
   signal?.throwIfAborted();
   const source = [...dependencies, run].map(fn => fn.toString()).join('\n');
   // 마지막 회차가 빠져도 결과 전송이 끝났음을 알 수 있게 별도로 통지한다.
@@ -60,14 +66,17 @@ async function runTraining(dependencies, run, input, progress, { signal, steps, 
     if (url) URL.revokeObjectURL(url);
   }
 
-  await new Promise(resolve => setTimeout(resolve, 0));
+  onLocal?.();
+  // 다음 계산보다 화면 표시와 페이지 로딩 이벤트가 먼저 처리될 수 있도록 태스크를 나눈다.
+  const yieldToBrowser = () => new Promise(resolve => setTimeout(resolve, 0));
+  await yieldToBrowser();
   signal?.throwIfAborted();
   if (steps) {
     let last = performance.now();
     for (const frame of steps(input)) {
       if (frame) receive(frame);
       if (performance.now() - last >= 12) {
-        await new Promise(resolve => setTimeout(resolve, 0));
+        await yieldToBrowser();
         last = performance.now();
       }
       signal?.throwIfAborted();

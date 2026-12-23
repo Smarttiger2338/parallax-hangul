@@ -11,6 +11,8 @@ from block_model import combined, decode, predict, src, synthetic_images
 letters = '티밀필밑물'
 targets = np.array([ord(c) - 0xac00 for c in letters])
 threshold = 0.70
+doel, pil = [ord(c) - 0xac00 for c in '될필']
+switch_margin = 0.5
 base = src / 'mixed-weights.js'
 pair = decode(base)[-1]
 
@@ -84,22 +86,41 @@ def train(images, labels, raw, seed):
     return [np.round(p.astype(float), 6) for p in params]
 
 
-def measure(dataset, heads):
+def train_pair(images, labels, raw):
+    # 두 글자의 실제 학습 표본만 사용한다. '될'은 -1, '필'은 +1에 맞춘다.
+    take = (labels == doel) | (labels == pil)
+    data = images[take] / 255.
+    x = inputs(data, predict(raw, data, True)[2])
+    y = np.where(labels[take] == pil, 1., -1.)
+    center = x.mean(0)
+    x -= center
+    weights = np.linalg.solve(x.T @ x + 10 * np.eye(x.shape[1]), x.T @ (y - y.mean()))
+    return np.round(np.r_[weights, y.mean() - center @ weights], 8)
+
+
+def measure(dataset, heads, guards):
     images, labels = dataset
     before, logits, scores = [], [], []
-    for raw, (w, b, v, c) in zip(pair, heads):
+    margins = []
+    for raw, (w, b, v, c), guard in zip(pair, heads, guards):
         pred, values, h = predict(raw, images, True)
         before.append(pred)
         logits.append(values)
-        scores.append(softmax(np.maximum(inputs(images, h) @ w + b, 0) @ v + c))
+        x = inputs(images, h)
+        scores.append(softmax(np.maximum(x @ w + b, 0) @ v + c))
+        margins.append(x @ guard[:-1] + guard[-1])
     before.append(combined(*logits))
     scores.append((scores[0] + scores[1]) / 2)
-    after = [np.where(p[:, 1:].max(1) >= threshold, targets[p[:, 1:].argmax(1)], pred)
-             for pred, p in zip(before, scores)]
+    margins.append((margins[0] + margins[1]) / 2)
+    after = []
+    for pred, p, margin in zip(before, scores, margins):
+        candidate = np.where(p[:, 1:].max(1) >= threshold, targets[p[:, 1:].argmax(1)], pred)
+        review = (pred == doel) & (candidate == pil)
+        after.append(np.where(review & (margin < switch_margin), pred, candidate))
     selected = np.isin(labels, targets)
     result = {}
     for name, mask in [('all', np.ones(len(labels), bool)), ('focus', selected), ('other', ~selected),
-                       *zip(letters, [labels == t for t in targets])]:
+                       ('될', labels == doel), *zip(letters, [labels == t for t in targets])]:
         row = [int(mask.sum())]
         for old, new in zip(before, after):
             row.extend([int(((p == labels) & mask).sum()) for p in [old, new]])
@@ -113,12 +134,18 @@ def measure(dataset, heads):
 unseen = separate(unseen, set(hashes(seri[0])) | set(hashes(known[0])))
 pe = separate(pe, set(hashes(known[0])) | set(hashes(seri[0])))
 print('추가 손글씨', [int((pe[1] == t).sum()) for t in targets])
+real_images = np.vstack([seri[0], pe[0]])
+real_labels = np.concatenate([seri[1], pe[1]])
+print('될·필 구분 학습', [int((real_labels == t).sum()) for t in (doel, pil)])
+guards = [train_pair(real_images, real_labels, raw) for raw in pair]
+del real_images, real_labels
 images = np.vstack([seri[0], pe[0], np.rint(255 * synthetic_images(42)).astype('u1')])
 labels = np.concatenate([seri[1], pe[1], np.arange(11172)])
 heads = [train(images, labels, raw, seed) for seed, raw in enumerate(pair, 401)]
-report = {name: measure(dataset, heads) for name, dataset in
+report = {name: measure(dataset, heads, guards) for name, dataset in
           [('pe92', unseen), ('seri95', known), ('synthetic', (synthetic_images(), np.arange(11172)))]}
 model = dict(letters=letters, threshold=threshold, base=hashlib.sha256(base.read_bytes()).hexdigest(),
+             guards=[g.tolist() for g in guards], switchMargin=switch_margin,
              report=report, heads=[[p.flatten().tolist() for p in head] for head in heads])
-(src / 'focus-weights.js').write_text('// scripts/train-focus.py\nconst focusModel = ' +
+(src / 'focus-weights.js').write_text('// scripts/train-focus.py\nvar focusModel = ' +
                                       json.dumps(model, ensure_ascii=False, separators=(',', ':')) + ';\n')

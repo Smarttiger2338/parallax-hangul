@@ -1945,7 +1945,8 @@ main:not(.drawing) h1 {
   gap: 20px;
   align-content: center;
 }
-#blockLoading {
+#blockLoading,
+#trainingStatus {
   display: grid;
   justify-items: center;
   gap: 12px;
@@ -1955,7 +1956,8 @@ main:not(.drawing) h1 {
   max-width: min(280px, 90vw);
   word-break: keep-all;
 }
-#modelProgress {
+#modelProgress,
+#trainingProgress {
   width: 220px;
   accent-color: var(--a);
 }
