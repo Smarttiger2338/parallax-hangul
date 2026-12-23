@@ -43,7 +43,10 @@ function page(url) {
     createScene() {
       return {
         mapState: () => ({ scale: 2.25, x: -0.8, y: -0.25 }),
-        restoreMap: map => (context.restored = map),
+        restoreMap: (map, changed) => {
+          context.restored = map;
+          context.centered = changed;
+        },
       };
     },
     createLab() {},
@@ -332,3 +335,51 @@ Promise.all([true, false].map(checkFailedSwitch)).catch(error => {
   console.error(error);
   process.exitCode = 1;
 });
+
+async function checkSavedDrawing() {
+  const { run, get, context } = page('#binary');
+  get('save').showModal = () => (get('save').open = true);
+  run(`
+    writing=true;
+    results=Array.from({length:36},()=>({a:0.25,b:0.75,diff:true}));
+    experimentTime='before';
+    inkSnapshot=()=>({ toBlob: cb=>cb(new Blob(['original'])) });
+  `);
+  get('export').onclick();
+  run('results=null;coach.restoring=true;updateSaveButtons()');
+  assert.equal(get('csv').disabled, true);
+  assert.equal(get('png').disabled, true);
+  get('csv').onclick();
+  assert.equal(context.file, undefined);
+  run("results=[];coach.restoring=false;experimentTime='after';updateSaveButtons()");
+  assert.equal(get('csv').disabled, false);
+  get('csv').onclick();
+  const rows = (await context.file.text()).trim().split('\r\n');
+  assert.equal(rows.length, 37);
+  assert.match(rows[1], /0.25,0.75,ㅁ,ㅇ,1,before/);
+  get('png').onclick();
+  assert.equal(await context.file.text(), 'original');
+  get('save').onclose();
+  assert.equal(run('savedDrawing'), null);
+}
+checkSavedDrawing().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
+
+{
+  const { run, context } = page('#vol');
+  context.URL = URL;
+  context.history = { replaceState() {}, pushState() {} };
+  run(`
+    view={};glyph=285;filterIndex=30;
+    setView=mode=>{ flat=mode==='map';writing=mode==='write'; };
+    flat=true;syncAddress();
+    chooseView('vol');chooseView('write');chooseView('map');
+  `);
+  assert.equal(context.restored.scale, 2.25);
+  assert.equal(context.centered, false);
+  run("chooseView('vol');glyph=336;syncAddress();chooseView('map')");
+  assert.equal(context.centered, true);
+  assert.equal(context.restored.scale, 2.25);
+}

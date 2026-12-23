@@ -5,6 +5,7 @@ const vm = require('node:vm');
 // 실제 단면의 좌표 변환과 클릭 판정을 함께 검사한다.
 let frame, saved, selected, resize, volume;
 const screen = { innerWidth: 1280 };
+const toggle = { setAttribute() {} };
 const context = new Proxy(
   {
     createRadialGradient: () => ({ addColorStop() {} }),
@@ -26,7 +27,7 @@ const create = vm.runInNewContext(fs.readFileSync('src/scene.js', 'utf8') + '\nc
   window: screen,
   document: {
     createElement: () => canvas,
-    getElementById: () => ({}),
+    getElementById: id => (id === 'touchMode' ? toggle : {}),
     querySelector: () => ({ getBoundingClientRect: () => ({ bottom: 188 }) }),
   },
   ResizeObserver: class {
@@ -150,3 +151,21 @@ frame(0);
 assert.ok(Math.abs(volume.rot - originalRotation - 0.009) < 1e-6);
 canvas.onpointerup(touch(2, 41));
 assert.equal(selected, null);
+
+screen.innerWidth = 390;
+scene.view(true, view);
+frame(0);
+scene.scaleMap(2.25);
+const initialY = scene.mapState().y;
+canvas.onpointerdown(touch(1, 0));
+canvas.onpointermove({ ...touch(1, 0), clientY: center.clientY + 30 });
+canvas.onpointercancel(touch(1, 0));
+assert.equal(scene.mapState().y, initialY);
+toggle.onclick();
+assert.equal(toggle.textContent, '조작 종료');
+canvas.onpointerdown(touch(1, 0));
+canvas.onpointermove({ ...touch(1, 0), clientY: center.clientY + 30 });
+canvas.onpointerup(touch(1, 0));
+assert.notEqual(scene.mapState().y, initialY);
+toggle.onclick();
+assert.equal(toggle.textContent, '화면 조작');

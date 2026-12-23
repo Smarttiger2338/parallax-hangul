@@ -187,6 +187,42 @@ async function checkEvaluation() {
   $('testConfirm').onclick();
   assert.equal([...storage].find(([k]) => k.startsWith(key + '.original.'))[1], '{');
   assert.deepEqual(JSON.parse(storage.get(key)), payload.entries);
+  // 정답이 충돌하면 저장 순서와 상관없이 어느 쪽도 집계하지 않는다.
+  for (const pair of [
+    ['한', '글'],
+    ['글', '한'],
+  ]) {
+    const original = JSON.stringify([
+      { data, label: pair[0] },
+      { data: data + '\n', label: pair[1] },
+    ]);
+    storage.set(key, original);
+    tabs.get('effects').onclick();
+    assert.equal($('testConflicts').hidden, false);
+    assert.match($('testSummary').textContent, /평가 0 · 제외 2/);
+    assert.equal($('testRestore').disabled, true);
+    $('resolveTests').onclick();
+    assert.equal($('mergeChoices').children.length, 1);
+    $('mergeForm').onsubmit(event);
+    assert.equal(storage.get(key), original);
+    const select = $('mergeChoices').children[0].children[1];
+    select.value = '한';
+    select.onchange();
+    $('mergeForm').onsubmit(event);
+    assert.deepEqual(JSON.parse(storage.get(key)), payload.entries);
+    assert.equal($('testConflicts').hidden, true);
+    assert.match($('testSummary').textContent, /평가 1 · 제외 0/);
+  }
+  storage.set(key, JSON.stringify([...payload.entries, { data, label: '글' }]));
+  tabs.get('effects').onclick();
+  $('resolveTests').onclick();
+  const stale = $('mergeChoices').children[0].children[1];
+  stale.value = '글';
+  stale.onchange();
+  storage.set(key, JSON.stringify(payload.entries));
+  $('mergeForm').onsubmit(event);
+  assert.deepEqual(JSON.parse(storage.get(key)), payload.entries);
+  assert.match($('testMessage').textContent, /다른 탭/);
   const many = Array.from({ length: 32 }, (_, i) => ({
     label: blocks.labels[i],
     data: personal.encode(blocks.image(i)),

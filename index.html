@@ -15,9 +15,9 @@
       content="학습 17회차, 같은 글자를 A는 ㅁ으로 B는 ㅇ으로 읽었습니다. 두 신경망의 36회 판정을 3D로 비교합니다."
     />
     <meta property="og:type" content="website" />
-    <link rel="icon" href="src/icon.svg?v=2" type="image/svg+xml" />
-    <link rel="stylesheet" href="src/style.css?v=6" />
-    <link rel="stylesheet" href="src/lab.css?v=4" />
+    <link rel="icon" href="src/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="src/style.css" />
+    <link rel="stylesheet" href="src/lab.css" />
   </head>
   <body>
     <svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -49,7 +49,7 @@
     </svg>
     <header>
       <div class="brand">
-        <img src="src/icon.svg?v=2" width="36" height="36" alt="" />
+        <img src="src/icon.svg" width="36" height="36" alt="" />
         PARALLAX
       </div>
       <span class="subtitle">한글 손글씨 인식</span>
@@ -82,6 +82,10 @@
     <div id="loading" role="status" hidden></div>
     <main inert>
       <section class="workspace">
+        <div id="touchBar">
+          <span id="touchHelp">위아래로 밀어 페이지 이동</span>
+          <button id="touchMode" class="border" aria-pressed="false" aria-controls="space">화면 조작</button>
+        </div>
         <div class="stage">
           <canvas
             id="space"
@@ -176,6 +180,7 @@
             </div>
             <div class="penTools">
               <button id="pick" class="border">자모 예시</button>
+              <button id="restoreDraft" class="border" hidden>내 글씨로</button>
               <button id="undo" class="border" disabled>
                 <svg><use href="#reset" /></svg>
                 <span>한 획 취소</span>
@@ -464,6 +469,10 @@
             <button type="submit" class="border">평가용으로 저장</button>
           </form>
           <div id="testMessage" role="status"></div>
+          <div id="testConflicts" hidden>
+            <p id="testConflictNote" role="alert"></p>
+            <button id="resolveTests" class="action border">평가 정답 선택</button>
+          </div>
           <div id="testRecovery" hidden>
             <p>
               이 모드의 평가 기록을 읽을 수 없습니다. 원본을 내려받은 뒤 평가 백업을 불러오거나 새로
@@ -648,7 +657,10 @@
           <svg><use href="#close" /></svg>
         </button>
       </div>
-      <p>가부터 힣까지 한 글자를 입력하거나 아래 예시를 고르세요.</p>
+      <p>
+        가부터 힣까지 한 글자를 입력하거나 아래 예시를 고르세요. 예시 위에 쓰면 새 글씨가 시작됩니다. 이전
+        글씨는 ‘내 글씨로’에서 다시 볼 수 있습니다.
+      </p>
       <form id="exampleForm">
         <input id="exampleText" aria-label="예시 글자" placeholder="한" required autocomplete="off" />
         <button class="border">불러오기</button>
@@ -662,7 +674,7 @@
           <svg><use href="#close" /></svg>
         </button>
       </div>
-      <p>예시를 고른 뒤 ‘내 글씨로’를 누르면 쓰던 글씨로 돌아갑니다.</p>
+      <p>예시 위에 쓰면 새 글씨가 시작됩니다. ‘내 글씨로’를 누르면 쓰던 글씨로 돌아갑니다.</p>
       <div id="groups"></div>
     </dialog>
     <dialog id="info">
@@ -687,7 +699,8 @@
       <details open>
         <summary>3D 궤적 읽기</summary>
         <p>
-          터치 화면에서는 두 손가락으로 궤적과 단면을 확대하거나 축소할 수 있습니다. 위로 갈수록 학습
+          휴대폰에서 ‘화면 조작’을 켜면 한 손가락으로 회전하거나 단면을 옮기고 두 손가락으로 확대할 수
+          있습니다. ‘조작 종료’를 누르면 다시 페이지를 위아래로 움직일 수 있습니다. 위로 갈수록 학습
           후반입니다. 점을 누르면 해당 회차의 판정이, 화살표를 누르면 다음 표본이 나옵니다.
         </p>
         <p>
@@ -789,29 +802,30 @@
           <svg><use href="#close" /></svg>
         </button>
       </div>
+      <p id="saveNote" role="status"></p>
       <button id="png" class="action">현재 시각화 저장 · PNG</button>
       <button id="csv" class="border action">전체 판정 기록 저장 · CSV</button>
     </dialog>
-    <script src="src/fixture.js?v=3"></script>
-    <script src="src/network.js?v=5"></script>
-    <script src="src/scene.js?v=7"></script>
-    <script src="src/ink.js?v=4"></script>
-    <script src="src/jamo.js?v=4"></script>
-    <script src="src/atlas.js?v=3"></script>
-    <script src="src/atlas-view.js?v=5"></script>
-    <script src="src/syllables.js?v=4"></script>
-    <script src="src/checkpoints.js?v=4"></script>
-    <script src="src/block-atlas.js?v=5"></script>
-    <script src="src/block-map.js?v=3"></script>
-    <script src="src/ink-view.js?v=3"></script>
-    <script src="src/feedback.js?v=9"></script>
-    <script src="src/restore.js?v=1"></script>
-    <script src="src/contribution.js?v=3"></script>
-    <script src="src/community.js?v=10"></script>
-    <script src="src/coach.js?v=11"></script>
-    <script src="src/training.js?v=5"></script>
-    <script src="src/analysis.js?v=2"></script>
-    <script src="src/lab.js?v=6"></script>
-    <script src="src/app.js?v=12"></script>
+    <script src="src/fixture.js"></script>
+    <script src="src/network.js"></script>
+    <script src="src/scene.js"></script>
+    <script src="src/ink.js"></script>
+    <script src="src/jamo.js"></script>
+    <script src="src/atlas.js"></script>
+    <script src="src/atlas-view.js"></script>
+    <script src="src/syllables.js"></script>
+    <script src="src/checkpoints.js" data-weights="src/block-weights.js"></script>
+    <script src="src/block-atlas.js"></script>
+    <script src="src/block-map.js"></script>
+    <script src="src/ink-view.js"></script>
+    <script src="src/feedback.js"></script>
+    <script src="src/restore.js"></script>
+    <script src="src/contribution.js"></script>
+    <script src="src/community.js"></script>
+    <script src="src/coach.js"></script>
+    <script src="src/training.js"></script>
+    <script src="src/analysis.js"></script>
+    <script src="src/lab.js"></script>
+    <script src="src/app.js"></script>
   </body>
 </html>

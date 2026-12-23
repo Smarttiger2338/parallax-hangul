@@ -317,7 +317,7 @@ function originalPicker(key, select, button, pending, save, error) {
 // 탭 간 삭제 충돌과 백업 안의 여러 정답을 같은 선택 화면에서 처리한다.
 function chooseRecords(plan, adapter, type, apply) {
   const fromTab = type === 'tab';
-  const stored = type === 'stored';
+  const stored = type === 'stored' || type === 'storedEvaluation';
   const get = id => document.getElementById(id);
   const merge = get('mergeDialog');
   const choices = new Map();
@@ -325,7 +325,9 @@ function chooseRecords(plan, adapter, type, apply) {
   const list = get('mergeChoices');
   list.replaceChildren();
   get('mergeTitle').textContent = stored
-    ? '저장된 정답 선택'
+    ? type === 'storedEvaluation'
+      ? '평가 정답 선택'
+      : '저장된 정답 선택'
     : type === 'evaluation'
       ? '평가 기록 합치기'
       : '학습 기록 합치기';
@@ -357,6 +359,7 @@ function chooseRecords(plan, adapter, type, apply) {
   }
   get('mergeForm').onsubmit = ev => {
     ev.preventDefault();
+    if (stored && choices.size !== plan.conflicts.length) return;
     merge.close();
     apply(plan.resolve(choices));
   };

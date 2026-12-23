@@ -2296,7 +2296,6 @@ dialog .fine {
   font: 12px var(--mono);
 }
 #space.panning {
-  touch-action: none;
   cursor: grab;
 }
 @media (max-width: 1029px) {
@@ -2351,4 +2350,55 @@ dialog .fine {
 }
 #testConnection p {
   color: #ffd09b;
+}
+
+#touchBar {
+  display: none;
+}
+#saveNote:empty {
+  display: none;
+}
+#restoreDraft {
+  color: var(--a);
+}
+@media (max-width: 800px) {
+  #space:not(.manipulating) {
+    touch-action: pan-y;
+  }
+  main:not(.drawing) #touchBar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 5px 12px;
+    gap: 6px;
+    color: var(--muted);
+    font-size: 12px;
+    background: #0b121d;
+    border-bottom: 1px solid var(--line);
+  }
+  #touchBar:has([aria-pressed='true']) {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+  }
+  #touchMode {
+    color: var(--a);
+    min-height: 36px;
+    flex-shrink: 0;
+  }
+  #touchMode[aria-pressed='true'] {
+    background: #143b3b;
+  }
+  .penTools:has(#restoreDraft:not([hidden])) {
+    gap: 3px;
+    max-width: 100%;
+  }
+  .penTools:has(#restoreDraft:not([hidden])) button {
+    font-size: 11px;
+    padding-inline: 4px;
+    word-break: keep-all;
+  }
+  .penTools:has(#restoreDraft:not([hidden])) svg {
+    display: none;
+  }
 }

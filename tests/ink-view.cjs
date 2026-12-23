@@ -76,3 +76,51 @@ for (const [W, H] of [
     assert(captions[1].includes(epoch ? 'ㅏ' : 'ㅑ'));
   }
 console.log('Passed trace geometry, 72 prediction points, labels and binary confidence tests.');
+
+// 예시를 보는 동안 원래 글씨와 새 입력을 구분한다.
+{
+  const vm = require('node:vm'),
+    fs = require('node:fs');
+  const nodes = { undo: { querySelector: () => ({}) }, erase: {}, restoreDraft: {}, prompt: {} };
+  const createPad = vm.runInNewContext(fs.readFileSync('src/ink.js', 'utf8') + '\ncreatePad;', {
+    document: { getElementById: id => nodes[id] },
+    requestAnimationFrame: fn => fn(),
+  });
+  const canvas = {
+    getContext: () => new Proxy({}, { get: () => () => {} }),
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 100 }),
+    focus() {},
+    setPointerCapture() {},
+  };
+  let current;
+  const example = createPad(
+    canvas,
+    (paths, label) => (current = { paths, label }),
+    () => {},
+  );
+  function draw(x, y) {
+    const event = { pointerId: 1, button: 0, clientX: 10, clientY: 10, preventDefault() {} };
+    canvas.onpointerdown(event);
+    canvas.onpointerup({ ...event, type: 'pointerup', clientX: x, clientY: y });
+  }
+  draw(90, 10);
+  example(paths, 'ㅏ');
+  assert.equal(current.label, 'ㅏ');
+  draw(10, 90);
+  assert.equal(current.paths.length, 1);
+  assert.equal(current.paths[0][1][0], 0.1);
+  assert.equal(nodes.restoreDraft.hidden, false);
+  nodes.restoreDraft.onclick();
+  assert.equal(current.paths[0][1][0], 0.9);
+  nodes.restoreDraft.onclick();
+  assert.equal(current.paths[0][1][0], 0.1);
+  nodes.undo.onclick();
+  assert.equal(current.paths.length, 0);
+  nodes.restoreDraft.onclick();
+  assert.equal(current.paths[0][1][0], 0.9);
+  example(paths, 'ㅏ');
+  nodes.erase.onclick();
+  assert.equal(current.paths.length, 0);
+  nodes.restoreDraft.onclick();
+  assert.equal(current.paths.length, 1);
+}

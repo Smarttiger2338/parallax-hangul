@@ -245,10 +245,11 @@ function createScene(canvas, choose, filter, saveMap) {
       y: map.y / (mapBox?.h || 1),
     };
   }
-  function restoreMap(saved) {
+  function restoreMap(saved, recenter = false) {
     if (!flat || !saved || ![saved.scale, saved.x, saved.y].every(Number.isFinite)) return;
     map.scale = Math.min(6, Math.max(1, saved.scale));
     pendingMap = saved;
+    if (recenter) centerSelection();
     updateMapTools();
   }
   function centerSelection() {
@@ -431,6 +432,21 @@ function createScene(canvas, choose, filter, saveMap) {
     };
   }
   const contacts = new Map();
+  const toggle = document.getElementById('touchMode');
+  let manipulating = false;
+  function touchMode(active) {
+    cancelGesture();
+    manipulating = active;
+    canvas.classList.toggle('manipulating', active);
+    toggle.setAttribute('aria-pressed', String(active));
+    toggle.textContent = active ? '조작 종료' : '화면 조작';
+    document.getElementById('touchHelp').textContent = active
+      ? flat
+        ? '한 손가락 이동 · 두 손가락 확대'
+        : '한 손가락 회전 · 두 손가락 확대'
+      : '위아래로 밀어 페이지 이동';
+  }
+  toggle.onclick = () => touchMode(!manipulating);
   function beginGesture(moved) {
     const [first, second] = contacts.values();
     if (!first) {
@@ -488,6 +504,13 @@ function createScene(canvas, choose, filter, saveMap) {
     const dx = ev.clientX - drag.x,
       dy = ev.clientY - drag.y;
     if (Math.hypot(dx, dy) > 4) drag.moved = true;
+    if (
+      ev.pointerType === 'touch' &&
+      window.innerWidth <= 800 &&
+      !manipulating &&
+      Math.abs(dy) >= Math.abs(dx)
+    )
+      return;
     if (flat && drag.moved && mapBox) {
       map.x = drag.mx + dx;
       map.y = drag.my + dy;
@@ -594,6 +617,7 @@ function createScene(canvas, choose, filter, saveMap) {
       trace = drawing;
       atlas = data;
       flat = isFlat;
+      if (changed || (!drawing && !data && !isFlat)) touchMode(false);
       if (changed) {
         mapBox = null;
         pendingMap = null;

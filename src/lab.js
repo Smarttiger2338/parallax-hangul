@@ -330,7 +330,20 @@ function setupAnalysis() {
     });
   }
   $('testDraw').onclick = drawInput;
-  function saveTests(next, success, recover = false) {
+  $('resolveTests').onclick = () => {
+    if (!evaluation?.conflicts) return;
+    const original = storedTests,
+      kind = taskKind();
+    const plan = planLessonMerge([], tests, null, evaluation.answers);
+    const { personal } = coach.evaluation(kind);
+    chooseRecords(plan, personal, 'storedEvaluation', ({ entries }) => {
+      if (!modal.open || panel !== 'effects' || kind !== taskKind() || original !== storedTests)
+        return message('평가 기록이 바뀌었습니다. 목록을 다시 확인하세요.');
+      saveTests(entries, '선택한 정답으로 평가 기록을 정리했습니다.', false, true);
+    });
+  };
+  function saveTests(next, success, recover = false, resolving = false) {
+    if (evaluation?.conflicts && !resolving) return;
     if (damaged !== recover || !$('testRetry').hidden) return;
     try {
       if (localStorage.getItem(testKey()) !== storedTests) {
@@ -427,7 +440,15 @@ function setupAnalysis() {
       $('testConfirm').onclick = null;
       $('testRecoveryNote').textContent = '';
     }
-    $('testRestore').disabled = !$('testRetry').hidden;
+    const count = evaluation.conflicts;
+    $('testConflicts').hidden = !count;
+    $('testConflictNote').textContent = count
+      ? '정답이 여러 개인 글씨 ' +
+        lessonCount(count) +
+        '를 평가에서 뺐습니다. 사용할 정답을 고르면 다시 계산합니다.'
+      : '';
+    if (count) $('addTest').hidden = true;
+    $('testRestore').disabled = !!count || !$('testRetry').hidden;
     $('testOriginalList').hidden = true;
     if ($('testRetry').hidden) {
       originalPicker(
@@ -457,10 +478,11 @@ function setupAnalysis() {
     $('testHint').textContent = n
       ? '같은 글씨의 정답률과 기본 대비 차이입니다. 적용 스위치와 관계없이 저장된 학습 자료를 비교합니다. 자료가 없는 조건은 —로 표시합니다.'
       : '직접 쓴 평가 글씨가 필요합니다. 학습 자료와 픽셀이 같은 그림은 제외합니다.';
+    if (count && !n) $('testHint').textContent = '정답이 정해지고 학습에 쓰이지 않은 글씨만 평가합니다.';
     if (damaged) $('testHint').textContent = '원본을 보관할 공간이 부족하면 기존 기록을 그대로 유지합니다.';
     $('testCount').textContent = damaged ? '평가 기록 복구 필요' : '평가 기록 ' + lessonCount(tests.length);
     $('testBackup').disabled = !tests.length;
-    $('testClear').hidden = !tests.length;
+    $('testClear').hidden = !tests.length || !!count;
     $('testClear').textContent = '평가 기록 지우기';
     $('testClear').onclick = () => {
       $('testClear').textContent = '한 번 더 누르면 삭제';
@@ -472,7 +494,7 @@ function setupAnalysis() {
       const start = Math.max(0, end - count);
       while (end > start) {
         const i = --end;
-        const { x, label, excluded } = evaluation.records[i];
+        const { x, label, excluded, conflict } = evaluation.records[i];
         const item = document.createElement('div'),
           button = document.createElement('button');
         button.textContent = '삭제';
@@ -486,7 +508,13 @@ function setupAnalysis() {
         edit.textContent = '수정';
         edit.setAttribute('aria-label', label + ' 평가 정답 수정');
         edit.onclick = () => editTest(i, models);
-        item.append(lessonPreview(x), label + (excluded ? ' · 제외' : ''), edit, button);
+        edit.disabled = button.disabled = !!count;
+        item.append(
+          lessonPreview(x),
+          label + (conflict ? ' · 정답 확인' : excluded ? ' · 제외' : ''),
+          edit,
+          button,
+        );
         list.append(item);
       }
       $('moreTests').hidden = !end;

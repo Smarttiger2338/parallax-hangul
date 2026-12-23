@@ -117,18 +117,26 @@ function trainedImages({ personal, shared }) {
 function createEvaluation(models, tests) {
   const { personal, shared, classify } = models;
   const trained = trainedImages(models),
+    answers = new Map(),
     seen = new Set(),
     samples = [],
     cache = new Map();
   const records = tests.map(({ data, label }) => {
     const x = personal.decode(data);
     const key = personal.encode(x);
-    const excluded = trained.has(key) || seen.has(key);
-    const record = { data: key, label, x, excluded };
-    if (!excluded) samples.push(record);
-    seen.add(key);
-    return record;
+    if (!answers.has(key)) answers.set(key, new Set());
+    answers.get(key).add(label);
+    return { data: key, label, x };
   });
+  // 뒤에 다른 정답이 나올 수 있으므로 모든 표본을 확인한 뒤 집계한다.
+  const conflicts = [...answers.values()].filter(labels => labels.size > 1).length;
+  for (const record of records) {
+    const key = record.data;
+    record.conflict = answers.get(key).size > 1;
+    record.excluded = record.conflict || trained.has(key) || seen.has(key);
+    if (!record.excluded) samples.push(record);
+    seen.add(key);
+  }
   const enabled = [true, !!personal.count, !!shared?.count, !!(personal.count && shared?.count)];
   function* score(at) {
     if (cache.has(at)) return cache.get(at);
@@ -151,5 +159,5 @@ function createEvaluation(models, tests) {
     cache.set(at, runs);
     return runs;
   }
-  return { records, n: samples.length, score };
+  return { records, answers, conflicts, n: samples.length, score };
 }

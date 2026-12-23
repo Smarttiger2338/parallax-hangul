@@ -58,8 +58,11 @@ function rasterInk(strokes, radius = 1.15, side = 20) {
 }
 
 function createPad(canvas, onInput, onStart) {
-  const ctx = canvas.getContext('2d'),
-    strokes = [];
+  const ctx = canvas.getContext('2d');
+  let strokes = [],
+    draft = null,
+    showingOriginal = false;
+  const restore = document.getElementById('restoreDraft');
   const undo = document.getElementById('undo'),
     erase = document.getElementById('erase');
   let pointer = null,
@@ -75,6 +78,9 @@ function createPad(canvas, onInput, onStart) {
     pending = false;
     undo.disabled = erase.disabled = (!example && !strokes.length) || pointer !== null;
     undo.querySelector('span').textContent = example ? '내 글씨로' : '한 획 취소';
+    restore.hidden = !!example || !draft;
+    restore.disabled = pointer !== null;
+    restore.textContent = showingOriginal ? '새 글씨로' : '내 글씨로';
     const visible = example?.paths || strokes;
     document.getElementById('prompt').hidden = !!visible.length;
     ctx.clearRect(0, 0, 720, 720);
@@ -106,11 +112,27 @@ function createPad(canvas, onInput, onStart) {
       requestAnimationFrame(() => refresh());
     }
   }
+  // 예시는 보기용이다. 새 획을 시작하면 이전 글씨를 이 탭의 메모리에만 남긴다.
+  function startBlank() {
+    if (example && strokes.length) {
+      draft = strokes;
+      showingOriginal = false;
+    }
+    example = null;
+    strokes = [];
+  }
+  restore.onclick = () => {
+    if (!draft || pointer !== null || example) return;
+    onStart();
+    [strokes, draft] = [draft, strokes.length ? strokes : null];
+    showingOriginal = !showingOriginal;
+    refresh();
+  };
   canvas.onpointerdown = ev => {
     if (pointer !== null || ev.button !== 0) return;
     ev.preventDefault();
     canvas.focus({ preventScroll: true });
-    example = null;
+    if (example) startBlank();
     pointer = ev.pointerId;
     canvas.setPointerCapture(pointer);
     onStart();
@@ -139,8 +161,7 @@ function createPad(canvas, onInput, onStart) {
   };
   erase.onclick = () => {
     onStart();
-    example = null;
-    strokes.length = 0;
+    startBlank();
     refresh();
   };
   return (paths, label, restoring = false) => {

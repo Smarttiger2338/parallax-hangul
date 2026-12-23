@@ -10,5 +10,8 @@ work/
 *.csv
 *-lessons.json
 *-evaluation.json
-parallax-*-original.txt
+parallax-*-original*.txt
+parallax-*-evaluation-*.txt
+parallax-*-lessons*.json
+parallax-*-evaluation*.json
 _site/

@@ -62,8 +62,7 @@ jobs:
           node-version: 22
       - name: 공개 이슈로 학습하고 배포 파일 준비
         run: |
-          mkdir _site
-          cp -R index.html src _site/
+          node scripts/build.cjs
           node scripts/community.cjs
         env:
           GITHUB_TOKEN: ${{ github.token }}

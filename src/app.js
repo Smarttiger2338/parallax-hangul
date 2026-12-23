@@ -495,6 +495,7 @@ function draw() {
   if (writing) $('peak').textContent = isMulticlass ? 'A 실선 · B 점선' : 'A 실선 · B 점선 · 기준 50%';
   else $('peak').textContent = '최대 ' + formatCount(Math.max(...rows.map(r => r.diff.length))) + '개';
   $('export').disabled = !hasInput;
+  if ($('save').open) updateSaveButtons();
   $('openAnalysis').disabled = coach.restoring;
   $('share').disabled = false;
   showGlyph(glyph);
@@ -747,22 +748,34 @@ async function switchTask(all, syllables = false, mode = currentView(), target =
     view = blockView;
     setView(mode);
   } else await train(mode, position ? -1 : initialLetterId);
-  if (flat && position?.map) scene.restoreMap(position.map);
+  restoreSection(position);
+}
+
+function mapSelection() {
+  return [glyph, blockMode ? view.level : isMulticlass ? filterIndex : 0].join('/');
+}
+function restoreSection(position) {
+  if (!flat || !position?.map) return;
+  const changed = position.mapSelection != null && position.mapSelection !== mapSelection();
+  scene.restoreMap(position.map, changed);
 }
 
 // 모드와 필터 변경은 방문 기록에 남기고, 연속으로 움직이는 회차와 표본은 현재 항목만 갱신한다.
 let lastAddress = location.href;
 function syncAddress(push = false, keepURL = false) {
-  if (location.protocol === 'file:' || !view || $('loadError').open) return;
-  const url = keepURL ? location.href : experimentURL();
+  if (!view || $('loadError').open) return;
+  const last = positions[taskKind()];
   const position = {
     epoch,
     id: glyph,
     group: filterIndex,
     level: blockMode ? view.level : 0,
-    map: flat ? scene.mapState() : null,
+    map: flat ? scene.mapState() : (last?.map ?? null),
+    mapSelection: flat ? mapSelection() : last?.mapSelection,
   };
   positions[taskKind()] = position;
+  if (location.protocol === 'file:') return;
+  const url = keepURL ? location.href : experimentURL();
   const target = {
     ...position,
     all: isMulticlass,
@@ -786,7 +799,9 @@ function chooseTask(all, syllables = false) {
   });
 }
 function chooseView(mode) {
+  const entering = mode === 'map' && !flat;
   setView(mode);
+  if (entering) restoreSection(positions[taskKind()]);
   syncAddress(true);
 }
 $('syllables').onclick = () => chooseTask(true, true);
@@ -848,8 +863,29 @@ function dialog(id) {
 }
 document.querySelectorAll('.dismiss').forEach(b => (b.onclick = () => b.closest('dialog').close()));
 $('about').onclick = () => dialog('info');
+let savedDrawing = null;
+function updateSaveButtons() {
+  const busy = writing && (!results || coach.restoring);
+  $('csv').disabled = $('png').disabled = busy;
+  $('saveNote').textContent = busy
+    ? '학습 기록 복원 중입니다. 복원이 끝나면 저장할 수 있습니다.'
+    : writing
+      ? '창을 열었을 때의 손글씨와 판정을 저장합니다.'
+      : '';
+}
+$('save').onclose = () => {
+  savedDrawing = null;
+};
 $('export').onclick = () => {
+  if (writing && (!results || coach.restoring)) return;
+  savedDrawing = null;
   if (writing) {
+    // 다른 탭에서 재학습해도 CSV와 그림에는 같은 판정을 담는다.
+    savedDrawing = {
+      rows: results,
+      context: exportContext(),
+      image: tracking ? scene.snapshot() : inkSnapshot(),
+    };
     const title = inkTitle();
     $('png').textContent = title + (tracking ? ' 3D 저장 · PNG' : ' 판정 저장 · PNG');
     $('csv').textContent = title + ' 36회 판정 저장 · CSV';
@@ -857,6 +893,7 @@ $('export').onclick = () => {
     $('png').textContent = '현재 시각화 저장 · PNG';
     $('csv').textContent = inAtlas() ? '선택 범위 판정 기록 저장 · CSV' : '전체 판정 기록 저장 · CSV';
   }
+  updateSaveButtons();
   dialog('save');
 };
 $('mode').onchange = () => {
@@ -922,9 +959,10 @@ function inkSnapshot() {
   return image;
 }
 $('png').onclick = () => {
+  if (writing && (!results || coach.restoring)) return;
   const prefix = writing && sampleName ? 'example-' + sampleName + '-' : '';
   const name = prefix + 'epoch-' + (epoch + 1) + '.png';
-  const image = writing && !tracking ? inkSnapshot() : scene.snapshot();
+  const image = savedDrawing?.image ?? (writing && !tracking ? inkSnapshot() : scene.snapshot());
   image.toBlob(blob => download(blob, name));
 };
 function exportContext() {
@@ -950,7 +988,9 @@ function exportContext() {
 }
 
 $('csv').onclick = () => {
-  const context = exportContext();
+  if (writing && (!results || coach.restoring)) return;
+  const context = savedDrawing?.context ?? exportContext();
+  const predictions = savedDrawing?.rows ?? results;
   const columns = ',' + Object.keys(context).join(',');
   const values = ',' + Object.values(context).join(',');
   const seedB = config.mode === 'custom' ? config.seed : '';
@@ -961,7 +1001,7 @@ $('csv').onclick = () => {
       : 'epoch,reference,A_label,A_score,A_target,B_label,B_score,B_target,disagree';
     const chunks = ['\ufeff' + header + columns + '\r\n'];
     if (writing)
-      results.forEach(({ a, b, diff }, j) =>
+      predictions.forEach(({ a, b, diff }, j) =>
         chunks.push([j + 1, a.label, a.score, b.label, b.score, +diff].join(',') + values + '\r\n'),
       );
     else
@@ -1029,7 +1069,7 @@ $('csv').onclick = () => {
     const header = ['mode', 'seed_B', 'initial_rate', 'epoch', 'A_label', 'B_label', 'disagree'];
     for (const m of ['A', 'B']) for (const c of jamo.labels) header.push(m + '_' + c);
     const data = [header.join(',') + columns];
-    results.forEach(({ a, b, diff }, j) => {
+    predictions.forEach(({ a, b, diff }, j) => {
       const row = [config.mode, seedB, config.rate, j + 1, a.label, b.label, +diff];
       for (const pred of [a, b]) {
         const probs = new Map(pred.ranked.map(p => [p.label, p.score]));
@@ -1047,7 +1087,7 @@ $('csv').onclick = () => {
     const data = [
       'mode,seed_B,learning_rate,epoch,A_score_circle,B_score_circle,A_label,B_label,disagree' + columns,
     ];
-    results.forEach(({ a, b, diff }, j) =>
+    predictions.forEach(({ a, b, diff }, j) =>
       data.push(
         [config.mode, seedB, config.rate, j + 1, a, b, binaryLabel(a), binaryLabel(b), Number(diff)].join(
           ',',
