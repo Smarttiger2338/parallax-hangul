@@ -136,27 +136,27 @@ async function main() {
   const atlas = blockAtlas(),
     view = atlas.subset();
   for (const [key, count] of [
-    ['all', 222],
-    ['4', 53],
-    ['lost', 29],
-    ['3', 8],
-    ['1', 92],
-    ['2', 69],
+    ['all', 420],
+    ['4', 51],
+    ['lost', 34],
+    ['3', 18],
+    ['1', 179],
+    ['2', 172],
   ]) {
     assert.equal(mistakeList(view, 35, key).ids.length, count);
   }
   assert.equal(mistakeList(view, 0, 'lost').ids.length, 0);
   const same = mistakeList(view, 35, '4');
-  assert.equal(same.ids[0], blocks.index('툝'));
+  assert.equal(same.ids[0], blocks.index('꾵'));
   const parts = syllableAccuracy(view, 35);
   assert.deepEqual(
     parts.map(r => [r.n, r.a, r.b]),
     [
-      [11172, 11115, 11104],
-      [11172, 11146, 11140],
-      [11172, 11124, 11115],
-      [399, 390, 387],
-      [10773, 10652, 10632],
+      [11172, 11062, 11065],
+      [11172, 11134, 11120],
+      [11172, 11072, 11074],
+      [399, 385, 383],
+      [10773, 10546, 10541],
     ],
   );
   const subset = atlas.subset(0, 0);
@@ -176,11 +176,11 @@ async function main() {
       }
     }
   }
-  assert.equal(same.pairs[0][0], '초성 ㅌ → ㄹ');
-  assert.equal(same.pairs[0][1].length, 9);
+  assert.equal(same.pairs[0][0], '받침 ㅌ → ㄹ');
+  assert.equal(same.pairs[0][1].length, 7);
   assert.deepEqual(
     same.pairs[0][1].slice(0, 2).map(i => blocks.labels[i]),
-    ['툝', '톥'],
+    ['꾵', '쌑'],
   );
   for (const [, ids] of same.pairs) {
     const members = new Set(ids);
@@ -191,7 +191,7 @@ async function main() {
   }
   const x = blocks.image(same.ids[0]);
   const { a } = atlas.classify(x, null, 35)[0];
-  assert.equal(answerScore(a, '룙'), a.score);
+  assert.equal(answerScore(a, '꾤'), a.score);
   assert.ok(Number.isFinite(answerScore(a, '힣')));
   checkPredictions('block', blocks.labels, atlas.classify, x, blocks.image(28), blocks.image(1763));
 

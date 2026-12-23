@@ -3,7 +3,7 @@ const fs = require('node:fs'),
   path = require('node:path'),
   crypto = require('node:crypto');
 const { parse, validShape, modes } = require('../src/contribution.js');
-const { createFeedback, jamo, blocks, lab, fixture, blockAtlas } = require('./models.cjs');
+const { createFeedback, jamo, blocks, lab, fixture, blockAtlas, blockModelId } = require('./models.cjs');
 const labels = { block: blocks.labels, jamo: jamo.labels, binary: ['ㅁ', 'ㅇ'] };
 
 function classifier(kind) {
@@ -85,9 +85,17 @@ function build(issues, dir) {
     adapter.restore(chosen);
     const records = adapter.exportModel().map((r, i) => ({ ...r, number: chosen[i].number }));
     const data = JSON.stringify(records);
-    const revision = crypto.createHash('sha256').update(data).digest('hex').slice(0, 20);
+    const model = kind === 'block' ? blockModelId : undefined;
+    // 이전 탭이 다른 모델로 만든 보정값을 그대로 적용하지 않도록 파일 버전을 구분한다.
+    const hash = crypto.createHash('sha256').update(data).digest('hex').slice(0, 20);
+    const revision = model ? model + '-' + hash : hash;
     if (records.length) fs.writeFileSync(path.join(dir, kind + '-' + revision + '.json'), data);
-    index.modes[kind] = { revision, count: records.length, evaluation: benchmark(kind, heldOut, classify) };
+    index.modes[kind] = {
+      model,
+      revision,
+      count: records.length,
+      evaluation: benchmark(kind, heldOut, classify),
+    };
   }
   fs.writeFileSync(path.join(dir, 'index.json'), JSON.stringify(index));
   return index;

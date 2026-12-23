@@ -33,6 +33,21 @@ for (const [kind, x, label, local] of samples) {
   const shared = createFeedback(kind, labels[kind], classify);
   const personal = createFeedback(kind, labels[kind], classify);
   shared.importModel(records);
+  if (kind === 'block') {
+    assert.equal(manifest.modes.block.model, 'block-v3');
+    assert.match(revision, /^block-v3-[a-f0-9]{20}$/);
+    const { blockAtlas } = require('../scripts/models.cjs');
+    const legacy = createFeedback(kind, labels[kind], blockAtlas('block').classify);
+    legacy.teach(x, label);
+    const saved = legacy.serialize();
+    const mixedAtlas = blockAtlas('mixed');
+    const mixed = createFeedback(kind, labels[kind], mixedAtlas.classify);
+    mixed.restore(saved);
+    assert.deepEqual(mixed.serialize(), saved);
+    assert.notEqual(mixed.exportModel()[0].coeff, legacy.exportModel()[0].coeff);
+    assert.equal(shared.exportModel()[0].coeff, mixed.exportModel()[0].coeff);
+    assert.deepEqual(classify(x), mixedAtlas.classify(x));
+  }
   const original = classify(x);
   const answer = p => (typeof p === 'number' ? (p >= 0.5 ? 'ㅇ' : 'ㅁ') : p.label);
   const remote = personal.predict(x, shared);

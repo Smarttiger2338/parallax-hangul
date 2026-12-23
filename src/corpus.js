@@ -2,6 +2,7 @@
 function createCorpusComparison(jump) {
   const names = { block: '합성', real: '실제', mixed: '혼합' };
   const keys = Object.keys(names);
+  const alternatives = keys.filter(k => k !== defaultCorpus);
   const colors = ['#b7bef9', '#ffba72', '#62f6dd'];
   const weights = new Map();
   let at = 35,
@@ -112,7 +113,7 @@ function createCorpusComparison(jump) {
   };
 
   function showAnswers() {
-    const ready = weights.size === 2;
+    const ready = weights.size === alternatives.length;
     $('corpusLoad').hidden = !source || ready;
     $('corpusTable').hidden = !source || !ready;
     $('corpusAnswers').replaceChildren();
@@ -120,7 +121,7 @@ function createCorpusComparison(jump) {
     for (const key of keys) {
       // 36회 전체를 메모리에 풀어 두지 않고 지금 비교할 한 쌍만 복원한다.
       const [result] =
-        key === 'block'
+        key === defaultCorpus
           ? blockAtlas.classify(source, null, at)
           : createBlockAtlas(blocks, [weights.get(key)[at]]).classify(source, null, 0);
       $('corpusAnswers').append(
@@ -134,7 +135,7 @@ function createCorpusComparison(jump) {
   }
 
   function describeDownload() {
-    const bytes = ['real', 'mixed']
+    const bytes = alternatives
       .filter(k => !weights.has(k))
       .reduce((n, k) => n + Number($(k + 'Weights').dataset.bytes || 0), 0);
     $('corpusProgress').textContent =
@@ -151,7 +152,7 @@ function createCorpusComparison(jump) {
     let timeout;
     $('corpusLoad').textContent = '불러오기 취소';
     try {
-      for (const key of ['real', 'mixed']) {
+      for (const key of alternatives) {
         if (weights.has(key)) continue;
         const progress = (n, total) => {
           if (active === controller)

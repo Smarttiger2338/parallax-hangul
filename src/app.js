@@ -319,6 +319,7 @@ function updateCurves() {
 const tasks = {
   block: {
     name: '완성형',
+    model: blockModelId,
     pixels: blocks.pixels,
     example: '예) 한',
     error: '가부터 힣까지 한 글자를 입력하세요.',
@@ -655,7 +656,7 @@ function setView(mode) {
   $('syllables').setAttribute('aria-pressed', blockMode);
   $('allLetters').setAttribute('aria-pressed', isMulticlass && !blockMode);
   $('pick').textContent = blockMode ? '완성형 예시' : '자모 예시';
-  $('modeText').textContent = blockMode ? '초성 · 중성 · 받침  /  학습 36회' : modeLabel();
+  $('modeText').textContent = blockMode ? '초성 · 중성 · 받침  /  혼합 학습 36회' : modeLabel();
   $('settings').title = blockMode ? '완성형은 저장된 모델을 사용합니다' : '실험 설정';
   $('settings').disabled = blockMode;
   $('twoLetters').setAttribute('aria-pressed', !isMulticlass);
@@ -1107,10 +1108,9 @@ function exportContext() {
           community_count: 0,
           community_revision: '',
         };
-  const version = blockMode ? blockWeightsVersion : trainingKey(config, kind).split('/')[0];
   return {
     experiment_at: experimentTime,
-    model_version: kind + '-v' + version,
+    model_version: blockMode ? blockModelId : kind + '-v' + trainingKey(config, kind).split('/')[0],
     source,
     ...metadata,
   };

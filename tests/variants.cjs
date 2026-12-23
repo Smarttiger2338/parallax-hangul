@@ -40,10 +40,22 @@ function evaluate(atlas, start) {
   return stats;
 }
 const baseline = process.argv[2] && fromFile(process.argv[2]);
-const current = blockAtlas();
+const synthetic = blockAtlas('block');
+const mixed = blockAtlas();
+const mixedErrors = {
+  1001: [71, 84, 1102, 1146, 33],
+  1101: [89, 113, 1040, 1123, 33],
+};
 for (const start of [1001, 1101]) {
   if (baseline) evaluate(baseline, start);
-  const { noFinal, final, confused } = evaluate(current, start);
+  console.log('혼합 학습');
+  const result = evaluate(mixed, start);
+  assert.deepEqual(
+    [result.noFinal.a, result.noFinal.b, result.final.a, result.final.b, result.confused],
+    mixedErrors[start],
+  );
+  console.log('합성 학습');
+  const { noFinal, final, confused } = evaluate(synthetic, start);
   assert.equal(noFinal.n, 1995);
   assert.equal(final.n, 53865);
   for (const model of ['a', 'b']) {

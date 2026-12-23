@@ -83,7 +83,8 @@ function createStudy() {
         signal: controller.signal,
       });
       if (!response.ok) throw Error();
-      const data = (await response.json()).modes[kind].evaluation;
+      const { model, evaluation: data } = (await response.json()).modes[kind];
+      if (kind === 'block' && model !== blockModelId) throw Error('Model');
       if (request !== controller) return;
       if (!Number.isInteger(data.count) || data.rounds.length !== 36) throw Error();
       stats = data;
@@ -399,7 +400,7 @@ function createStudy() {
     if (!pair) return;
     const { rows, input } = pair;
     $('pairTitle').textContent =
-      at + 1 + '회차 · 정답 ' + input.label + ' · ' + (kind === 'block' ? '완성형 기본 모델' : modeLabel());
+      at + 1 + '회차 · 정답 ' + input.label + ' · ' + (kind === 'block' ? '완성형 혼합 모델' : modeLabel());
     $('pairCards').replaceChildren(
       ...['A', 'B'].map((k, i) => {
         const a = rows[at][i],
@@ -429,7 +430,7 @@ function createStudy() {
   }
   let replay, sessionKey;
   function modelKey() {
-    return kind === 'block' ? 'block-v' + blockWeightsVersion : kind + '-' + trainingKey(config, kind);
+    return kind === 'block' ? blockModelId : kind + '-' + trainingKey(config, kind);
   }
   const current = () => (tab === 'pair' ? pair : race);
   const version = type => (type === 'pair' ? modelKey() : 'linear-relu24-v1');

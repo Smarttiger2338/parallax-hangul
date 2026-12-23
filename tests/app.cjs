@@ -63,7 +63,7 @@ function page(url) {
     createJamo: () => jamo,
     trainedFrames: pending,
     loadCheckpoints: pending,
-    blockWeightsVersion: 1,
+    blockModelId: 'block-v3',
     trainingKey,
     createCoach: () => ({
       restoreFailed: false,
@@ -135,7 +135,7 @@ async function checkExports() {
       assert.equal(header.length, row.length);
       const field = name => row[header.indexOf(name)];
       assert.equal(field('source'), source);
-      assert.equal(field('model_version'), kind + '-v1');
+      assert.equal(field('model_version'), kind === 'block' ? 'block-v3' : kind + '-v1');
       assert.equal(field('experiment_at'), '2026-12-21T01:00:00.000Z');
       assert.equal(field('personal_count'), source === 'handwriting' ? '2' : '0');
       assert.equal(field('personal_applied'), '0');
@@ -164,10 +164,10 @@ async function checkBlockDetail() {
   get('csv').onclick();
   const csv = (await context.file.text()).trim().split('\r\n');
   assert.match(csv[0], /score_format$/);
-  assert.match(
-    csv.find(row => row.startsWith('36,각,')),
-    /,1,1,각,.*rounded_1_over_65535$/,
-  );
+  const rounded = csv.find(row => row.startsWith('36,각,')).split(',');
+  assert.equal(rounded.at(-1), 'rounded_1_over_65535');
+  assert.equal(+rounded[3], atlas.subset(0, 0).frames[35].a.score[1]);
+  assert.equal(+rounded[4], +rounded[3]);
   get('glyphCsv').onclick();
   const rows = (await context.file.text()).trim().split('\r\n');
   assert.equal(rows.length, 37);

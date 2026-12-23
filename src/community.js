@@ -46,7 +46,8 @@ function createCommunity({ tasks, custom, changed, history }) {
     if (!current) return;
     const { kind, adapter, busy, numbers } = current;
     get('communityButton').textContent = '공동 학습  ' + buttonLabel(current) + '  ›';
-    get('communityMode').textContent = tasks[kind].name + ' · ' + lessonCount(adapter.count);
+    get('communityMode').textContent =
+      (kind === 'block' ? '완성형 · 혼합' : tasks[kind].name) + ' · ' + lessonCount(adapter.count);
     get('syncCommunity').disabled = busy || !remote;
     get('applyCommunity').disabled = !remote || (localOnly(current) && !current.revision);
     get('communityStatus').textContent = statusMessage(current);
@@ -87,10 +88,10 @@ function createCommunity({ tasks, custom, changed, history }) {
     const { kind } = state;
     try {
       const index = await read('index.json?minute=' + Math.floor(Date.now() / 60000));
-      const { revision, count } = index.modes[kind];
+      const { model, revision, count } = index.modes[kind];
       if (
         index.version !== 1 ||
-        !/^[a-f0-9]{20}$/.test(revision) ||
+        !/^(?:block-v[0-9]+-)?[a-f0-9]{20}$/.test(revision) ||
         !Number.isInteger(count) ||
         count < 0 ||
         count > 256
@@ -107,7 +108,7 @@ function createCommunity({ tasks, custom, changed, history }) {
         if (states.get(kind) !== state) return;
         const { labels, classify } = tasks[kind];
         let next;
-        if (count && kind !== 'block' && custom()) {
+        if (count && (kind === 'block' ? model !== tasks.block.model : custom())) {
           const controller = new AbortController();
           state.controller = controller;
           const progress = done => {

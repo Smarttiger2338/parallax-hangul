@@ -27,6 +27,7 @@ const api = Function(
     `
   const jamo = createJamo(rasterInk);
   return {
+    defaultCorpus, blockModelId,
     runPair, experimentScores, matchesExperiment, trainComparison, comparisonInput, inspectLayer, fixture, rasterInk, jamo, lab: createLab(), blocks: createBlocks(jamo, rasterInk),
     createAtlas, createBlockAtlas, decodeCheckpoints, createFeedback, mergeLessons, planLessonMerge, normalizeRecords,
     inkTrace, renderInkTrace, runTraining, trainBinary, createLab,
@@ -36,7 +37,7 @@ const api = Function(
 )();
 
 // 자모와 ㅁ·ㅇ만 다룰 때는 완성형 가중치를 읽지 않는다.
-function readCheckpoints(corpus = 'block') {
+function readCheckpoints(corpus = api.defaultCorpus) {
   if (!['block', 'real', 'mixed'].includes(corpus)) throw Error('Unknown corpus');
   const packed = /var packedBlocks="([A-Za-z0-9+/=]+)";/.exec(source(corpus + '-weights'))[1];
   const data = gunzipSync(Buffer.from(packed, 'base64'));

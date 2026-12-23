@@ -11,7 +11,9 @@ function decodeCheckpoints(bytes) {
   );
 }
 
-const blockWeightsVersion = 2;
+const defaultCorpus = 'mixed';
+const blockModelId = 'block-v3';
+
 // 파일로 열 때는 브라우저가 fetch를 제한하므로 로컬 스크립트를 사용한다.
 function localWeights(url, signal) {
   return new Promise((resolve, reject) => {
@@ -55,7 +57,11 @@ async function downloadWeights(url, size, signal, progress) {
   return packed[1];
 }
 
-async function loadCheckpoints(signal, progress, source = document.querySelector('script[data-weights]')) {
+async function loadCheckpoints(
+  signal,
+  progress,
+  source = document.getElementById(defaultCorpus + 'Weights'),
+) {
   if (!window.DecompressionStream) throw Error('decompression');
   const { weights, bytes } = source.dataset;
   const packed =

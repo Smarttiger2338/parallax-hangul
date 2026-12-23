@@ -154,7 +154,7 @@ async function checkMobile(page) {
 }
 
 async function checkLoading(page, origin) {
-  const weights = '**/block-weights.js*';
+  const weights = '**/mixed-weights.js*';
   await page.route(weights, () => {});
   await page.goto(origin + '/#syllables');
   await page.locator('#skipBlocks').waitFor();
@@ -288,6 +288,40 @@ async function checkStudy(page, origin) {
   }
 }
 
+// 배포 직후 이전 공동 학습 파일을 받아도 개인 기록과 같은 혼합 모델로 다시 보정한다.
+async function checkLegacyLessons(page, origin) {
+  const { blocks, blockAtlas, createFeedback } = require('../../scripts/models.cjs');
+  const old = createFeedback('block', blocks.labels, blockAtlas('block').classify);
+  old.teach(blocks.image(0, 0), '갸');
+  const [record] = old.exportModel();
+  const raw = JSON.stringify(old.serialize());
+  const revision = '1234567890abcdef1234';
+  const key = 'parallax.personal.v1.block';
+  await page.addInitScript(({ key, raw }) => localStorage.setItem(key, raw), { key, raw });
+  await page.route('**/community/index.json*', route =>
+    route.fulfill({ json: { version: 1, modes: { block: { count: 1, revision } } } }),
+  );
+  await page.route('**/community/block-' + revision + '.json', route =>
+    route.fulfill({ json: [{ ...record, number: 1 }] }),
+  );
+  await page.goto(origin + '/?epoch=36#write-block');
+  await page.locator('main:not([inert])').waitFor();
+  await page.waitForFunction(() => coach.evaluation('block').shared?.count === 1);
+  const result = await page.evaluate(key => {
+    const { personal, shared } = coach.evaluation('block');
+    return {
+      raw: localStorage.getItem(key),
+      model: exportContext().model_version,
+      personal: personal.exportModel()[0].coeff,
+      shared: shared.exportModel()[0].coeff,
+    };
+  }, key);
+  assert.equal(result.raw, raw);
+  assert.equal(result.model, 'block-v3');
+  assert.ok(result.personal !== record.coeff);
+  assert.ok(result.personal === result.shared);
+}
+
 async function run() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'parallax-browser-'));
   let browser;
@@ -334,6 +368,7 @@ async function run() {
     const direct = origin + '/?epoch=36&id=1#syllables';
     await page.goto(direct);
     await page.locator('main:not([inert])').waitFor();
+    assert.match(await page.textContent('#modeText'), /혼합 학습/);
     await page.click('#syllables');
     await page.click('#vol');
     assert.equal(page.url(), direct);
@@ -352,24 +387,24 @@ async function run() {
       .trim()
       .split('\r\n');
     assert.equal(rows.length, 37);
-    assert.match(rows[36], /^36,각,각,0\.99999.*float64$/);
+    assert.match(rows[36], /^36,각,각,0\.999439.*float64$/);
     await page.click('#openAnalysis');
     await page.click('#partStats summary');
     assert.equal(await page.locator('#partRows tr').count(), 5);
     assert.ok(await page.locator('#partStats').evaluate(el => el.scrollWidth <= el.clientWidth));
-    assert.match(await page.textContent('#partRows'), /받침 없는 글자.*390 \/ 399/);
+    assert.match(await page.textContent('#partRows'), /받침 없는 글자.*385 \/ 399/);
     await page.click('[data-panel="heat"]');
     assert.match(await page.textContent('#heatNote'), /^각/);
     assert.ok(await page.isHidden('#returnSource'));
     await page.click('[data-panel="mistakes"]');
     await page.click('#openHeat');
-    assert.match(await page.textContent('#heatNote'), /^툝/);
+    assert.match(await page.textContent('#heatNote'), /^쑑/);
     await page.click('#returnSource');
     await page.locator('#heatReadout').filter({ hasText: '최대' }).waitFor();
     const map = page.locator('#mapA');
     await map.scrollIntoViewIfNeeded();
     const box = await map.boundingBox();
-    await map.hover({ position: { x: box.width / 12, y: box.height / 12 } });
+    await map.hover({ position: { x: box.width * 0.75, y: box.height * 0.75 } });
     await page
       .locator('#heatReadout')
       .filter({ hasText: /미만 감소.*미만 증가/ })
@@ -384,6 +419,7 @@ async function run() {
     await page.setViewportSize({ width: 320, height: 650 });
     await checkStudy(page, origin);
     await checkCorpus(page, origin);
+    await checkLegacyLessons(page, origin);
     assert.deepEqual(errors, []);
     console.log(
       'Chrome에서 두 탭 정답 동기화, 최근 글씨 유지, 3D 저장, 평가 편집, 모바일 위치, 상세 CSV와 히트맵 확인',

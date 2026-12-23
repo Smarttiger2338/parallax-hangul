@@ -606,7 +606,8 @@
               ></canvas>
               <div id="corpusKey"></div>
               <p>
-                그래프를 누르거나 분석 회차를 움직여 보세요. 점수 차이는 합성 전용 모델을 기준으로 표시합니다.
+                완성형 기본 모델은 혼합입니다. 점수 차이는 합성 전용 모델을 기준으로 표시합니다. 개인·공동
+                학습은 이 비교에서 제외합니다.
               </p>
               <details>
                 <summary>학습과 검증 조건</summary>
@@ -1003,7 +1004,8 @@
       </form>
       <p>
         기본 설정에서 A와 B는 같은 가중치로 시작합니다. 같은 그림을 서로 다른 순서로 학습한 뒤 회차마다 두
-        모델의 답을 비교합니다.
+        모델의 답을 비교합니다. 완성형은 합성 그림과 실제 손글씨를 함께 학습했습니다. 내 학습 기록과 공동
+        학습에 올린 글씨도 이 혼합 모델에 반영됩니다.
       </p>
       <p class="tip">
         <strong>ㅁ과 ㅇ의 경계</strong>
@@ -1140,7 +1142,7 @@
     <script src="src/atlas.js"></script>
     <script src="src/atlas-view.js"></script>
     <script src="src/syllables.js"></script>
-    <script src="src/checkpoints.js" data-weights="src/block-weights.js"></script>
+    <script src="src/checkpoints.js"></script>
     <script src="src/block-atlas.js"></script>
     <script src="src/block-map.js"></script>
     <script src="src/ink-view.js"></script>
@@ -1153,6 +1155,7 @@
     <script src="src/analysis.js"></script>
     <script src="src/research.js"></script>
     <script src="src/corpus-results.js"></script>
+    <script id="blockWeights" type="application/json" data-weights="src/block-weights.js"></script>
     <script id="realWeights" type="application/json" data-weights="src/real-weights.js"></script>
     <script id="mixedWeights" type="application/json" data-weights="src/mixed-weights.js"></script>
     <script src="src/corpus.js"></script>
