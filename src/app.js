@@ -673,6 +673,7 @@ function setView(mode) {
   else scene.view(flat, inAtlas() ? view : null, tracking ? inkTrace(paths, results, title) : null);
   scene.spin(rotating && (!writing || (tracking && !!results)));
   updateSceneLabels(title);
+  if (flat && scene.mapState().scale > 1) $('hint').textContent = '드래그 또는 방향키로 이동 · 점 선택';
   updateChartLabels();
   updateBars();
   draw();
@@ -826,6 +827,7 @@ function syncAddress(push = false, keepURL = false) {
   };
   positions[taskKind()] = position;
   if (location.protocol === 'file:') return;
+  const previous = history.state?.parallax;
   const url = keepURL ? location.href : experimentURL();
   const target = {
     ...position,
@@ -837,19 +839,26 @@ function syncAddress(push = false, keepURL = false) {
     positions,
   };
   const state = { parallax: target, url };
-  if (push && (url !== location.href || history.state?.parallax?.mode !== target.mode))
-    history.pushState(state, '', url);
+  const changed =
+    !previous ||
+    ['all', 'syllables', 'mode', 'epoch', 'id', 'group', 'level', 'example'].some(
+      k => previous[k] !== target[k],
+    ) ||
+    (!blockMode && (!previous.config || trainingKey(previous.config) !== trainingKey(config)));
+  if (push && changed) history.pushState(state, '', url);
   else history.replaceState(state, '', url);
   lastAddress = location.href;
 }
 
 function chooseTask(all, syllables = false) {
+  if (view && all === isMulticlass && syllables === blockMode) return;
   const url = location.href;
   navigation = switchTask(all, syllables).then(() => {
     if (location.href === url) syncAddress(true);
   });
 }
 function chooseView(mode) {
+  if (mode === currentView()) return;
   const entering = mode === 'map' && !flat;
   setView(mode);
   if (entering) restoreSection(positions[taskKind()]);
@@ -941,10 +950,13 @@ $('export').onclick = () => {
   savedDrawing = null;
   if (writing) {
     // 다른 탭에서 재학습해도 CSV와 그림에는 같은 판정을 담는다.
+    const context = exportContext();
+    const note = coach.predictionNote;
     savedDrawing = {
       rows: results,
-      context: exportContext(),
-      note: coach.predictionNote,
+      context,
+      note,
+      caption: pngCaption(context, note),
       filename: pngName(),
       image: tracking ? scene.snapshot() : inkSnapshot(),
     };
@@ -1020,6 +1032,51 @@ function inkSnapshot() {
   ctx.fillText('36회 중 ' + results.filter(r => r.diff).length + '회 불일치', 704, 542);
   return image;
 }
+function pngCaption(context, note) {
+  const experiment = blockMode ? '완성형 11,172자' : tasks[taskKind()].name + ' · ' + modeLabel();
+  const applied = key =>
+    context[key + '_applied'] ? '적용 ' + lessonCount(context[key + '_count']) : '미적용';
+  return [
+    experiment + ' · ' + context.model_version,
+    '개인 학습 ' + applied('personal') + '  /  공동 학습 ' + applied('community'),
+    context.source === 'handwriting' ? note : '',
+  ].filter(Boolean);
+}
+
+// 캔버스 아래에 별도 공간을 두어 작은 단면 지도에서도 범례를 가리지 않는다.
+function captionedImage(image, lines) {
+  const out = document.createElement('canvas');
+  const size = Math.min(32, Math.max(13, Math.round(image.width / 56)));
+  const pad = Math.round(size * 1.2);
+  out.width = image.width;
+  const ctx = out.getContext('2d');
+  ctx.font = size + 'px sans-serif';
+  const rows = [];
+  lines.forEach((line, index) => {
+    let row = '';
+    for (const word of line.split(' ')) {
+      const next = row ? row + ' ' + word : word;
+      if (row && ctx.measureText(next).width > out.width - 2 * pad) {
+        rows.push({ row, index });
+        row = word;
+      } else row = next;
+    }
+    rows.push({ row, index });
+  });
+  const step = Math.ceil(1.5 * size);
+  out.height = image.height + rows.length * step + 2 * pad;
+  ctx.drawImage(image, 0, 0);
+  ctx.fillStyle = '#11202c';
+  ctx.fillRect(0, image.height, out.width, out.height - image.height);
+  ctx.font = size + 'px sans-serif';
+  ctx.textBaseline = 'top';
+  rows.forEach(({ row, index }, i) => {
+    ctx.fillStyle = ['#ecffff', '#b8cad8', '#ffac87'][index];
+    ctx.fillText(row, pad, image.height + pad + i * step);
+  });
+  return out;
+}
+
 function pngName() {
   const type = writing ? (sampleName ? 'example-' + sampleName : 'handwriting') : 'validation';
   const mode = flat ? 'map' : writing && !tracking ? 'drawing' : '3d';
@@ -1030,7 +1087,8 @@ $('png').onclick = () => {
   if (writing && (!results || coach.restoring || coach.restoreFailed)) return;
   const name = savedDrawing?.filename ?? pngName();
   const image = savedDrawing?.image ?? (writing && !tracking ? inkSnapshot() : scene.snapshot());
-  image.toBlob(blob => download(blob, name));
+  const caption = savedDrawing?.caption ?? pngCaption(exportContext(), coach.predictionNote);
+  captionedImage(image, caption).toBlob(blob => download(blob, name));
 };
 function exportContext() {
   const kind = taskKind();

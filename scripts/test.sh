@@ -5,4 +5,5 @@ for file in src/*.js scripts/*.cjs; do
   node --check "$file"
 done
 node --test --test-concurrency=2 tests/{analysis,app,atlas,backup,blocks,build,check,coach,community,feedback,ink-view,jamo,lab,restore,scene,training}.cjs
+node tests/variants.cjs
 node tests/atlas.cjs same

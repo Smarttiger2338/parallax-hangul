@@ -590,3 +590,55 @@
   border: 1px solid #394859;
   border-radius: 6px;
 }
+
+#partStats {
+  margin-top: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+#partStats summary {
+  cursor: pointer;
+  color: var(--a);
+  font-weight: 600;
+}
+#partStats table {
+  width: 100%;
+  font-size: 13px;
+  border-collapse: collapse;
+}
+#partStats caption,
+#partStats small {
+  color: var(--muted);
+  font-size: 11px;
+  padding-top: 6px;
+}
+#partStats :is(th, td) {
+  padding: 7px 2px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  border-bottom: 1px solid var(--line);
+}
+#partStats small {
+  display: block;
+  white-space: nowrap;
+}
+#partStats tr > :first-child {
+  text-align: left;
+  word-break: keep-all;
+  width: 34%;
+}
+#partStats td:nth-child(2) {
+  color: var(--a);
+}
+#partStats td:nth-child(3) {
+  color: var(--b);
+}
+#partStats tbody tr:nth-child(4) {
+  border-top: 2px solid var(--muted);
+}
+#analysis #partStats p {
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 0;
+}

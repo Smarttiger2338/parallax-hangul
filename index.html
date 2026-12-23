@@ -371,6 +371,24 @@
         ></label>
       </div>
       <section id="mistakes">
+        <details id="partStats" hidden>
+          <summary>초성·중성·받침 정확도</summary>
+          <table>
+            <caption id="partScope"></caption>
+            <thead>
+              <tr>
+                <th scope="col">비교 항목</th>
+                <th scope="col">모델 A</th>
+                <th scope="col">모델 B</th>
+              </tr>
+            </thead>
+            <tbody id="partRows"></tbody>
+          </table>
+          <p>
+            위 세 줄은 해당 부분만, 아래 두 줄은 글자 전체가 맞았는지 비교합니다. 받침이 없는 경우도 한 종류로
+            셉니다.
+          </p>
+        </details>
         <p id="mistakeNote"></p>
         <div id="mistakeFilters" class="labGrid">
           <select id="mistakeKind" aria-label="오답 유형">
@@ -738,8 +756,8 @@
         </p>
         <p>
           <b>히트맵 · 변형</b>을 바로 누르면 처음 보던 글자가 열립니다. 목록에 나온 오답을 살펴보려면
-          <b>히트맵 보기</b>를 누르세요. 빨간 칸을 가리면 원래 답의 점수가 내려가고 파란 칸을 가리면 올라갑니다.
-          획의 굵기나 기울기, 위치를 바꿔도 원본은 그대로 남습니다.
+          <b>히트맵 보기</b>를 누르세요. 빨간 칸을 가리면 원래 답의 점수가 내려가고 파란 칸을 가리면
+          올라갑니다. 획의 굵기나 기울기, 위치를 바꿔도 원본은 그대로 남습니다.
         </p>
         <p>
           새 글씨를 쓴 뒤 <b>학습 효과</b>에서 정답을 입력하고 <b>평가용으로 저장</b>을 누르세요. 같은 글씨를

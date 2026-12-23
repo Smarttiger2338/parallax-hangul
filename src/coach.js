@@ -110,7 +110,7 @@ function createCoach({ tasks, redraw, format, custom }) {
         updateProgress(state);
         if (state === current && active) {
           if (job.message) {
-            const result = state.pending ? warning() : job.message;
+            const result = state.pending || state.problem ? warning() : job.message;
             status(result);
             get('backupMessage').textContent = result;
           }
@@ -218,7 +218,8 @@ function createCoach({ tasks, redraw, format, custom }) {
     if (['corrupt', 'conflict', 'answers'].includes(state.problem)) return;
     try {
       const raw = localStorage.getItem(key);
-      if (state.problem === 'read' && raw === null) state.raw = null;
+      // 처음부터 읽지 못했던 빈 저장소와, 마지막 확인 후 다른 탭에서 지운 기록을 구분한다.
+      if (state.raw === undefined && state.problem === 'read' && raw === null) state.raw = null;
       if (raw !== state.raw) {
         conflict(state);
         return;
@@ -239,9 +240,8 @@ function createCoach({ tasks, redraw, format, custom }) {
       '같은 글씨에 정답이 여러 개 있어 해당 글씨의 학습을 보류했습니다. 내 학습 기록에서 정답을 선택하세요.',
     read: '기록을 읽지 못했습니다. 브라우저의 저장 권한을 확인하세요.',
     corrupt: '손상된 기록을 보호하고 있습니다. 원본을 내려받을 수 있습니다.',
-    conflict:
-      '다른 기록이 저장되어 있어 덮어쓰지 않았습니다. 다른 탭과 기록을 비교하거나 이 탭을 백업하세요.',
-    write: '저장에 실패했습니다. 저장 공간을 확인한 뒤 다시 시도하세요.',
+    conflict: '저장된 기록이 바뀌어 덮어쓰지 않았습니다. 다른 탭과 기록을 비교하거나 이 탭을 백업하세요.',
+    write: '저장되지 않았습니다. 저장 공간을 확인한 뒤 다시 시도하세요.',
   };
   function warning() {
     const damaged = current.originals.size && current.problem !== 'corrupt';
@@ -298,13 +298,12 @@ function createCoach({ tasks, redraw, format, custom }) {
     const state = cache.get(kind);
     const x = pixels === undefined ? tasks[kind].pixels(strokes) : pixels;
     if (!x || state.adapter.encode(x) !== answer.data) return answer.value;
-    // 저장 공간이 부족해도 이 탭에서 수정한 정답은 이미 모델에 반영됐다.
-    if (!state.job && (!state.problem || state.problem === 'write')) {
+    // 충돌 중에는 이 탭의 목록을 따른다. 삭제 후 다시 등록해도 같은 픽셀을 찾을 수 있게 한다.
+    if (!state.job) {
       const label = state.failed
         ? state.failed.find(entry => entry.data === answer.data)?.label
         : state.adapter.labelFor(answer.data);
-      if (label) answer.value = label;
-      else answer.data = null;
+      answer.value = label ?? '';
     }
     return answer.value;
   }
@@ -381,13 +380,20 @@ function createCoach({ tasks, redraw, format, custom }) {
     if (replaced === null) {
       previous = null;
       get('lessonResult').hidden = true;
-      if (current.pending && current.problem === 'write') save();
-      status(current.pending ? warning() : '같은 글씨와 정답이 이미 저장되어 있습니다.');
+      if (current.pending && current.problem === 'write') {
+        save();
+        redraw();
+      }
+      status(
+        personalProblem(current) || current.pending
+          ? warning()
+          : '같은 글씨와 정답이 이미 저장되어 있습니다.',
+      );
       controls();
       return;
     }
     save();
-    if (current.problem) status('저장되지 않았습니다. 내 학습 기록에서 백업하세요.');
+    if (current.problem) status(warning());
     else if (!current.applied) status('정답 저장 완료 · 내 학습 기록 적용 꺼짐');
     else status('‘' + label + '’ ' + (replaced ? '정답 수정 완료' : '학습 완료'));
     redraw();
@@ -551,8 +557,11 @@ function createCoach({ tasks, redraw, format, custom }) {
       rebuild(current, entries, 'train', '학습 기록을 다시 적용했습니다.');
     } else if (current.pending) save();
     else read(current);
-    if (!current.problem && !current.job && !current.failed)
-      get('backupMessage').textContent = '브라우저에 저장된 기록을 확인했습니다.';
+    get('backupMessage').textContent = current.job
+      ? ''
+      : current.problem || current.failed || current.pending
+        ? warning()
+        : '브라우저에 저장된 기록을 확인했습니다.';
     status();
     redraw();
     showHistory();
@@ -712,7 +721,10 @@ function createCoach({ tasks, redraw, format, custom }) {
     get predictionNote() {
       if (!active || isExample || !current?.applied || !rows) return '';
       const problem = personalProblem(current);
-      if (problem !== 'read' && problem !== 'corrupt') return '';
+      if (!problem || problem === 'restore') return '';
+      if (problem === 'answers') return '임시 판정 · 정답이 여러 개인 글씨를 제외했습니다.';
+      if (problem === 'conflict') return '임시 판정 · 다른 탭과 기록이 달라 이 탭의 기록을 사용했습니다.';
+      if (problem === 'write') return '임시 판정 · 변경 사항이 이 탭에만 적용됐습니다.';
       const source = current.adapter.count ? '이 탭에 남아 있는 학습 기록으로' : '개인 학습 없이';
       return '임시 판정 · ' + source + ' 판정했습니다. 내 학습 기록에서 복구하세요.';
     },

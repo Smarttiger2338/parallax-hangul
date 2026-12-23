@@ -232,6 +232,9 @@ async function checkHistory() {
   assert.equal(run('glyph'), 336);
   assert.deepEqual(context.restored, { scale: 2.25, x: -0.8, y: -0.25 });
   assert.equal(get('letterFilter').value, '30');
+  const before = stack.length;
+  run("chooseTask(true);chooseView('map');syncAddress(true)");
+  assert.equal(stack.length, before);
   assert.equal(run('flat'), true);
   assert.equal(run('epoch'), 35);
   assert.equal(context.location.href, target.url);
@@ -395,10 +398,24 @@ async function checkSavedDrawing() {
     writing=true;
     results=Array.from({length:36},()=>({a:0.25,b:0.75,diff:true}));
     experimentTime='before';
-    inkSnapshot=()=>({ toBlob: cb=>cb(new Blob(['original'])) });
+    coach.predictionNote='임시 판정 · 복구 필요';
+    inkSnapshot=()=>({ width: 320, height: 500, original:true });
   `);
   get('export').onclick();
-  run('results=null;coach.restoring=true;updateSaveButtons()');
+  const captions = [];
+  const ctx = {
+    measureText: word => ({ width: word.length * 10 }),
+    fillText: text => captions.push(text),
+    fillRect() {},
+    drawImage(image) {
+      assert.equal(image.original, true);
+    },
+  };
+  context.document.createElement = () => ({
+    getContext: () => ctx,
+    toBlob: cb => cb(new Blob(['original'])),
+  });
+  run("results=null;coach.restoring=true;coach.predictionNote='';updateSaveButtons()");
   assert.equal(get('csv').disabled, true);
   assert.equal(get('png').disabled, true);
   get('csv').onclick();
@@ -418,6 +435,7 @@ async function checkSavedDrawing() {
   assert.match(rows[1], /0.25,0.75,ㅁ,ㅇ,1,before/);
   get('png').onclick();
   assert.equal(await context.file.text(), 'original');
+  assert.match(captions.join(' '), /binary-v1.*개인 학습 미적용.*공동 학습 적용 1개.*임시 판정/);
   assert.match(context.filename, /^binary-handwriting-drawing-17-\d{8}T\d{9}Z\.png$/);
   assert.equal(context.filename, run('savedDrawing.filename'));
   assert.match(run('tracking=true;pngName()'), /^binary-handwriting-3d-17-/);

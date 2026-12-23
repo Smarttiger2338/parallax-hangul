@@ -8,11 +8,15 @@ import numpy as np
 N = 11172
 dims = (576, 192, 160, 68)
 splits = (0, 19, 40, 68)
-data = np.fromfile(sys.argv[1], np.uint8).reshape(-1, 576).astype("f") / 9
-assert len(data) == 17 * N
-x, valid = data[:-N], data[-N:]
 ids = np.arange(N)
-y = np.tile(np.column_stack([ids // 588, ids // 28 % 21 + 19, ids % 28 + 40]), (16, 1))
+# generate_blocks.cjs와 같은 순서로 받침 없음, ㄹ, ㅌ 표본을 추가한다.
+focus = ids[np.isin(ids % 28, [0, 8, 25])]
+train_ids = np.concatenate((np.tile(ids, 40), np.tile(focus, 64)))
+data = np.memmap(sys.argv[1], dtype=np.uint8, mode="r").reshape(-1, 576)
+assert len(data) == len(train_ids) + N
+x = data[:-N].astype("f") / 9
+valid = data[-N:].astype("d") / 9
+y = np.column_stack([train_ids // 588, train_ids // 28 % 21 + 19, train_ids % 28 + 40])
 start = time.time()
 
 
@@ -81,7 +85,7 @@ def train(seed):
             scale = np.max(np.abs(w), axis=0) / 127
             values = np.rint(w / scale).astype("i1")
             buf.extend(scale.tobytes() + b.tobytes() + values.tobytes())
-            quantized.append((values * scale, b))
+            quantized.append(((values * scale).astype("d"), b))
         p = probabilities(forward(quantized, valid)[-1])
         best = [p[:, a:b].argmax(1) for a, b in zip(splits, splits[1:])]
         pred = best[0] * 588 + best[1] * 28 + best[2]

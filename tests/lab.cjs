@@ -47,11 +47,12 @@ const context = {
   isMulticlass: true,
   writing: false,
   epoch: 35,
-  glyph: blocks.index('결'),
+  glyph: blocks.index('툝'),
   view: atlas.subset(),
   visibleFrames: () => context.view.frames,
   taskKind: () => 'block',
   mistakeList,
+  syllableAccuracy: require('../scripts/models.cjs').syllableAccuracy,
   transformInk,
   occlusion,
   coach: { restoreFailed: false, predictAt: (kind, x, at) => atlas.classify(x, null, at)[0] },
@@ -72,29 +73,29 @@ vm.runInNewContext(fs.readFileSync('src/lab.js', 'utf8') + '\nsetupAnalysis();',
 
 context.glyph = blocks.index('각');
 $('openAnalysis').onclick();
-assert.match($('mistakeName').textContent, /^정답 결/);
+assert.match($('mistakeName').textContent, /^정답 툝/);
 tabs.get('heat').onclick();
 assert.match($('heatNote').textContent, /^각/);
 assert.equal($('returnSource').hidden, true);
 tabs.get('mistakes').onclick();
 $('openHeat').onclick();
-assert.match($('heatNote').textContent, /^결/);
+assert.match($('heatNote').textContent, /^툝/);
 $('returnSource').onclick();
 assert.match($('heatNote').textContent, /^각/);
-context.glyph = blocks.index('결');
+context.glyph = blocks.index('툝');
 for (const button of [tabs.get('heat'), $('openHeat')]) {
   $('openAnalysis').onclick();
   $('mistakeKind').value = '4';
   $('mistakeKind').onchange();
   $('nextMistake').onclick();
-  assert.match($('mistakeName').textContent, /정답 출/);
+  assert.match($('mistakeName').textContent, /정답 쉖/);
   button.onclick();
-  assert.match($('heatNote').textContent, /^출/);
-  assert.match($('answerA').textContent, /춭/);
+  assert.match($('heatNote').textContent, /^쉖/);
+  assert.match($('answerA').textContent, /쉕/);
   $('mapA').onkeydown({ key: 'ArrowRight', preventDefault() {} });
   assert.match($('heatReadout').textContent, /행 .*열 가림/);
   $('returnSource').onclick();
-  assert.match($('heatNote').textContent, /^결/);
+  assert.match($('heatNote').textContent, /^툝/);
 }
 {
   const predict = context.coach.predictAt;
@@ -118,7 +119,7 @@ for (const button of [tabs.get('heat'), $('openHeat')]) {
   $('openAnalysis').onclick();
   const canvas = $('mapA');
   canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 360, height: 360 });
-  canvas.onpointermove({ currentTarget: canvas, clientX: 90, clientY: 30 });
+  canvas.onpointermove({ currentTarget: canvas, clientX: 30, clientY: 30 });
   assert.match($('heatReadout').textContent, /A 0\.05%p 미만 감소.*B 0\.05%p 미만 증가/);
   canvas.onpointermove({ currentTarget: canvas, clientX: 150, clientY: 30 });
   assert.match($('heatReadout').textContent, /A 0\.0%p.*B 0\.0%p/);

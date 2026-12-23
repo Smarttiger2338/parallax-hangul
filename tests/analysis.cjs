@@ -10,6 +10,7 @@ const {
   trainingKey,
   trainedFrames,
   validTraining,
+  syllableAccuracy,
   mistakeList,
   answerScore,
   occlusion,
@@ -135,23 +136,51 @@ async function main() {
   const atlas = blockAtlas(),
     view = atlas.subset();
   for (const [key, count] of [
-    ['all', 520],
-    ['4', 144],
-    ['lost', 56],
-    ['3', 33],
-    ['1', 179],
-    ['2', 164],
+    ['all', 222],
+    ['4', 53],
+    ['lost', 29],
+    ['3', 8],
+    ['1', 92],
+    ['2', 69],
   ]) {
     assert.equal(mistakeList(view, 35, key).ids.length, count);
   }
   assert.equal(mistakeList(view, 0, 'lost').ids.length, 0);
   const same = mistakeList(view, 35, '4');
-  assert.equal(same.ids[0], blocks.index('결'));
-  assert.equal(same.pairs[0][0], '받침 ㄹ → ㅌ');
-  assert.equal(same.pairs[0][1].length, 15);
+  assert.equal(same.ids[0], blocks.index('툝'));
+  const parts = syllableAccuracy(view, 35);
+  assert.deepEqual(
+    parts.map(r => [r.n, r.a, r.b]),
+    [
+      [11172, 11115, 11104],
+      [11172, 11146, 11140],
+      [11172, 11124, 11115],
+      [399, 390, 387],
+      [10773, 10652, 10632],
+    ],
+  );
+  const subset = atlas.subset(0, 0);
+  for (const at of [0, 17, 35]) {
+    const counts = syllableAccuracy(subset, at);
+    assert.deepEqual(
+      counts.map(r => r.n),
+      [28, 28, 28, 1, 27],
+    );
+    for (const k of ['a', 'b']) {
+      assert.equal(counts[3][k] + counts[4][k], subset.frames[at]['right' + k.toUpperCase()]);
+      for (let part = 0; part < 3; part++) {
+        const right = subset.indices.filter(
+          i => blocks.parts(i)[part] === blocks.parts(subset.frames[at][k].winner[i])[part],
+        );
+        assert.equal(counts[part][k], right.length);
+      }
+    }
+  }
+  assert.equal(same.pairs[0][0], '초성 ㅌ → ㄹ');
+  assert.equal(same.pairs[0][1].length, 9);
   assert.deepEqual(
     same.pairs[0][1].slice(0, 2).map(i => blocks.labels[i]),
-    ['결', '출'],
+    ['툝', '톥'],
   );
   for (const [, ids] of same.pairs) {
     const members = new Set(ids);
@@ -162,7 +191,7 @@ async function main() {
   }
   const x = blocks.image(same.ids[0]);
   const { a } = atlas.classify(x, null, 35)[0];
-  assert.equal(answerScore(a, '곁'), a.score);
+  assert.equal(answerScore(a, '룙'), a.score);
   assert.ok(Number.isFinite(answerScore(a, '힣')));
   checkPredictions('block', blocks.labels, atlas.classify, x, blocks.image(28), blocks.image(1763));
 

@@ -39,6 +39,11 @@ async function checkDrawing(page) {
   assert.equal(await truth.inputValue(), '기');
   await page.click('#restoreDraft');
   assert.equal(await truth.inputValue(), '이');
+  await page.click('#export');
+  const [drawing] = await Promise.all([page.waitForEvent('download'), page.click('#png')]);
+  const bytes = fs.readFileSync(await drawing.path());
+  assert.equal(bytes.readUInt32BE(16), 1120);
+  assert.ok(bytes.readUInt32BE(20) > 620);
   await page.click('#traceOpen');
   await page.locator('#trace[aria-pressed="true"]').waitFor();
   await page.locator('#space').waitFor();
@@ -204,7 +209,20 @@ async function run() {
     await page.click('#openDrafts');
     assert.deepEqual(await page.locator('#draftList span').allTextContents(), Array.from('자아사바마라다나'));
     await page.click('#drafts .dismiss');
-    await page.goto(origin + '/?epoch=36&id=1#syllables');
+    const direct = origin + '/?epoch=36&id=1#syllables';
+    await page.goto(direct);
+    await page.locator('main:not([inert])').waitFor();
+    await page.click('#syllables');
+    await page.click('#vol');
+    assert.equal(page.url(), direct);
+    await page.click('#map');
+    await page.click('#mapIn');
+    await page.click('#map');
+    assert.match(await page.textContent('#hint'), /방향키/);
+    assert.equal(await page.textContent('#mapReset'), '150%');
+    await page.goBack();
+    await page.locator('#vol[aria-pressed=true]').waitFor();
+    assert.equal(page.url(), direct);
     await page.click('#export');
     const [detail] = await Promise.all([page.waitForEvent('download'), page.click('#glyphCsv')]);
     const rows = fs
@@ -214,18 +232,22 @@ async function run() {
     assert.equal(rows.length, 37);
     assert.match(rows[36], /^36,각,각,0\.99999.*float64$/);
     await page.click('#openAnalysis');
+    await page.click('#partStats summary');
+    assert.equal(await page.locator('#partRows tr').count(), 5);
+    assert.ok(await page.locator('#partStats').evaluate(el => el.scrollWidth <= el.clientWidth));
+    assert.match(await page.textContent('#partRows'), /받침 없는 글자.*390 \/ 399/);
     await page.click('[data-panel="heat"]');
     assert.match(await page.textContent('#heatNote'), /^각/);
     assert.ok(await page.isHidden('#returnSource'));
     await page.click('[data-panel="mistakes"]');
     await page.click('#openHeat');
-    assert.match(await page.textContent('#heatNote'), /^결/);
+    assert.match(await page.textContent('#heatNote'), /^툝/);
     await page.click('#returnSource');
     await page.locator('#heatReadout').filter({ hasText: '최대' }).waitFor();
     const map = page.locator('#mapA');
     await map.scrollIntoViewIfNeeded();
     const box = await map.boundingBox();
-    await map.hover({ position: { x: box.width / 4, y: box.height / 12 } });
+    await map.hover({ position: { x: box.width / 12, y: box.height / 12 } });
     await page
       .locator('#heatReadout')
       .filter({ hasText: /미만 감소.*미만 증가/ })

@@ -583,6 +583,9 @@ for (const problem of ['read', 'corrupt']) {
   assert.match(coach.predictionNote, /임시 판정.*남아 있는/);
   assert.equal(coach.metadata('binary').personal_status, problem);
   assert.equal(coach.metadata('binary').personal_applied, 1);
+  get('teachForm').onsubmit(submit);
+  assert.doesNotMatch(get('lessonMessage').textContent, /이미 저장/);
+  assert.match(get('lessonMessage').textContent, /손상|읽지 못/);
   localStorage.getItem = read;
   get('manageLessons').onclick();
   if (problem === 'corrupt') {
@@ -591,4 +594,66 @@ for (const problem of ['read', 'corrupt']) {
   } else get('retrySave').onclick();
   assert.equal(coach.predictionNote, '');
   assert.equal(coach.metadata('binary').personal_status, 'ok');
+}
+
+// 읽기 실패 사이에 다른 탭이 전체 삭제한 경우 예전 두 장을 되살리지 않는다.
+{
+  const second = x.slice();
+  second[13] = 1;
+  const { get, localStorage, events, data, switchMode, teach } = open(
+    JSON.stringify([sample, { data: encoder.encode(second), label: 'ㅁ' }]),
+  );
+  const read = localStorage.getItem;
+  data.delete(key);
+  localStorage.getItem = () => {
+    throw Error('read');
+  };
+  events.storage({ key });
+  localStorage.getItem = read;
+  const fresh = x.slice();
+  fresh[45] = 1;
+  switchMode('binary', fresh);
+  teach();
+  assert.equal(data.has(key), false);
+  assert.match(get('lessonMessage').textContent, /다른 탭/);
+  get('manageLessons').onclick();
+  get('resolveLessons').onclick();
+  assert.equal(get('mergeChoices').children.length, 0);
+  get('mergeForm').onsubmit(submit);
+  assert.deepEqual(JSON.parse(data.get(key)), [{ data: encoder.encode(fresh), label: 'ㅁ' }]);
+}
+
+for (const typing of [false, true]) {
+  const { data, get, teach, events } = open();
+  teach();
+  data.delete(key);
+  events.storage({ key });
+  assert.equal(get('truth').value, '');
+  if (typing) {
+    get('truth').value = 'ㅁ';
+    get('truth').oninput();
+  }
+  data.set(key, JSON.stringify([sample]));
+  events.storage({ key });
+  assert.equal(get('truth').value, typing ? 'ㅁ' : 'ㅇ');
+  if (!typing) get('teachForm').onsubmit(submit);
+  assert.deepEqual(JSON.parse(data.get(key)), [sample]);
+}
+{
+  const { data, get, teach, events, localStorage } = open();
+  teach();
+  localStorage.full = true;
+  get('manageLessons').onclick();
+  const edit = label => {
+    get('lessonList').children[0].children[2].onclick();
+    get('editLabel').value = label;
+    get('editTestForm').onsubmit(submit);
+  };
+  edit('ㅇ');
+  data.set(key, JSON.stringify([sample]));
+  events.storage({ key });
+  edit('ㅁ');
+  assert.equal(get('truth').value, 'ㅁ');
+  assert.deepEqual(JSON.parse(data.get(key)), [sample]);
+  assert.match(get('lessonHint').textContent, /다른 탭/);
 }

@@ -40,6 +40,30 @@ function mistakeList(view, at, filter) {
   return { ids: rows.map(r => r.i), pairs: [...pairs].sort((a, b) => b[1].length - a[1].length) };
 }
 
+// 정답의 받침 유무로 집단을 나누고 같은 검증 그림에서 두 모델을 비교한다.
+function syllableAccuracy(view, at) {
+  const frame = view.frames[at];
+  const rows = ['초성', '중성', '받침', '받침 없는 글자', '받침 있는 글자'].map(name => ({
+    name,
+    n: 0,
+    a: 0,
+    b: 0,
+  }));
+  for (const i of view.indices) {
+    const group = rows[i % 28 === 0 ? 3 : 4];
+    group.n++;
+    for (const key of ['a', 'b']) {
+      const answer = frame[key].winner[i];
+      if (Math.floor(answer / 588) === Math.floor(i / 588)) rows[0][key]++;
+      if (Math.floor(answer / 28) % 21 === Math.floor(i / 28) % 21) rows[1][key]++;
+      if (answer % 28 === i % 28) rows[2][key]++;
+      if (answer === i) group[key]++;
+    }
+  }
+  for (const row of rows.slice(0, 3)) row.n = view.indices.length;
+  return rows;
+}
+
 function topAnswer(p) {
   return typeof p === 'number' ? { label: binaryLabel(p), score: Math.max(p, 1 - p) } : p;
 }

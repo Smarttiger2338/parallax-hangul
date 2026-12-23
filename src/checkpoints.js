@@ -11,7 +11,7 @@ function decodeCheckpoints(bytes) {
   );
 }
 
-const blockWeightsVersion = 1;
+const blockWeightsVersion = 2;
 // 파일로 열 때는 브라우저가 fetch를 제한하므로 로컬 스크립트를 사용한다.
 function localWeights(url, signal) {
   return new Promise((resolve, reject) => {

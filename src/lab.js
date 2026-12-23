@@ -60,7 +60,31 @@ function setupAnalysis() {
     if (!ids.includes(selected)) selected = ids[0];
     showMistake();
   }
+  function showAccuracy() {
+    $('partStats').hidden = !blockMode;
+    if (!blockMode) return;
+    $('partScope').textContent = view.title + ' · ' + (at + 1) + '회차 · 오답 필터 적용 전';
+    $('partRows').replaceChildren(
+      ...syllableAccuracy(view, at).map(row => {
+        const tr = document.createElement('tr');
+        const header = document.createElement('th');
+        header.scope = 'row';
+        header.textContent = row.name;
+        tr.append(header);
+        for (const key of ['a', 'b']) {
+          const cell = document.createElement('td');
+          cell.textContent = row.n ? ((100 * row[key]) / row.n).toFixed(2) + '%' : '—';
+          const count = document.createElement('small');
+          count.textContent = formatCount(row[key]) + ' / ' + formatCount(row.n);
+          cell.append(count);
+          tr.append(cell);
+        }
+        return tr;
+      }),
+    );
+  }
   function mistakes() {
+    showAccuracy();
     $('mistakeFilters').hidden = !isMulticlass;
     $('mistakeNote').textContent = isMulticlass
       ? '선택 범위의 검증 그림을 36회 동안 답이 자주 바뀐 순으로 봅니다. 같은 그림에서 나온 같은 오답은 한 번만 셉니다.'

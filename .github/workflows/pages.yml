@@ -36,12 +36,12 @@ jobs:
       contents: read
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7.2.0
         with:
-          node-version: 22
+          node-version: 24
       - name: 스크립트 문법과 모델 및 분석 기능 검증
         run: bash scripts/test.sh
       - name: Chrome에서 손글씨 입력과 평가 기록 편집 확인
@@ -59,19 +59,19 @@ jobs:
       contents: read
       issues: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7.2.0
         with:
-          node-version: 22
+          node-version: 24
       - name: 공개 이슈로 학습하고 배포 파일 준비
         run: |
           node scripts/build.cjs
           node scripts/community.cjs
         env:
           GITHUB_TOKEN: ${{ github.token }}
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-pages-artifact@v5.0.1
         with:
           path: _site
   publish:
@@ -85,5 +85,5 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - uses: actions/deploy-pages@v4
+      - uses: actions/deploy-pages@v5.0.1
         id: deploy
