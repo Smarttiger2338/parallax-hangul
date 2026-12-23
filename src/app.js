@@ -472,6 +472,9 @@ function draw() {
       $('quick' + key).textContent = key + '  ' + quickAnswer(p);
     }
   }
+  const note = writing && coach.predictionNote;
+  $('predictionNote').hidden = !note;
+  $('predictionNote').textContent = note || '';
   $('status').dataset.diff = !!current?.diff;
   $('status').textContent = coach.restoreFailed
     ? '복원 실패'
@@ -685,15 +688,34 @@ function modeLabel() {
 function busy(message) {
   document.querySelector('main').inert = true;
   $('openAnalysis').disabled = $('settings').disabled = $('share').disabled = $('export').disabled = true;
-  $('loading').textContent = message;
+  $('loadingMessage').textContent = message;
   $('loading').hidden = false;
 }
+
+let blockDownload;
+$('skipBlocks').onclick = () => blockDownload?.abort('jamo');
 
 async function prepareBlocks() {
   if (blockAtlas) return true;
   busy('완성형 11,172자 · 모델 불러오는 중');
+  const controller = new AbortController();
+  blockDownload = controller;
+  const { signal } = controller;
+  const progress = $('modelProgress');
+  progress.removeAttribute('value');
+  $('modelBytes').textContent = '';
+  $('slowDownload').hidden = true;
+  $('blockLoading').hidden = false;
+  const slow = setTimeout(() => ($('slowDownload').hidden = false), 8000);
+  const timeout = setTimeout(() => controller.abort('timeout'), 120000);
   try {
-    const weights = await loadCheckpoints();
+    const weights = await loadCheckpoints(signal, (received, total) => {
+      const percent = total ? Math.min(100, Math.floor((100 * received) / total)) : null;
+      if (total) progress.value = percent;
+      const amount = (received / 1e6).toFixed(2) + ' MB';
+      $('modelBytes').textContent = total ? percent + '% · ' + amount : amount;
+    });
+    signal.throwIfAborted();
     blockAtlas = createBlockAtlas(blocks, weights);
     blockView = blockAtlas.subset();
     blockGlyph = blockView.frames[35].diff[0] ?? blocks.index('한');
@@ -702,12 +724,21 @@ async function prepareBlocks() {
     document.querySelector('main').inert = false;
     return true;
   } catch (error) {
+    if (signal.reason === 'jamo') return 'jamo';
+    if (signal.reason === 'navigate') return false;
     $('errorText').textContent =
-      error.message === 'decompression'
-        ? '최신 브라우저에서 열거나 자모 모드로 시작하세요.'
-        : '인터넷 연결을 확인한 뒤 다시 시도해 주세요.';
+      signal.reason === 'timeout'
+        ? '다운로드 시간이 초과됐습니다. 다시 시도하거나 자모 모드로 시작하세요.'
+        : error.message === 'decompression'
+          ? '최신 브라우저에서 열거나 자모 모드로 시작하세요.'
+          : '인터넷 연결을 확인한 뒤 다시 시도해 주세요.';
     $('loadError').showModal();
     return false;
+  } finally {
+    clearTimeout(slow);
+    clearTimeout(timeout);
+    blockDownload = null;
+    $('blockLoading').hidden = true;
   }
 }
 
@@ -726,8 +757,10 @@ async function switchTask(all, syllables = false, mode = currentView(), target =
   if (syllables && !blockAtlas) {
     stop();
     failedBlock = { mode, target };
-    if (!(await prepareBlocks())) return;
+    const result = await prepareBlocks();
+    if (!result) return;
     failedBlock = null;
+    if (result === 'jamo') return switchTask(true, false, mode === 'trace' ? 'write' : mode);
   }
   stop();
   if (blockMode) blockEpoch = epoch;
@@ -889,7 +922,7 @@ function updateSaveButtons() {
   if (blockMode && !writing) {
     $('glyphCsv').textContent = '‘' + blocks.labels[glyph] + '’ 36회 상세 점수 · CSV';
     $('saveNote').textContent =
-      '범위 CSV의 점수는 1/65,535 단위로 반올림됩니다. 선택한 글자의 상세 CSV에는 화면 판정에 사용한 계산값을 담습니다.';
+      '범위 CSV는 미리 계산한 점수를 1/65,535 단위로 저장합니다. 상세 CSV는 브라우저에서 다시 계산해 점수가 최대 약 0.00153%p 다를 수 있습니다.';
     return;
   }
   $('saveNote').textContent = coach.restoreFailed
@@ -897,7 +930,7 @@ function updateSaveButtons() {
     : busy
       ? '학습 기록 복원 중입니다. 복원이 끝나면 저장할 수 있습니다.'
       : writing
-        ? '창을 열었을 때의 손글씨와 판정을 저장합니다.'
+        ? savedDrawing?.note || '창을 열었을 때의 손글씨와 판정을 저장합니다.'
         : '';
 }
 $('save').onclose = () => {
@@ -911,6 +944,7 @@ $('export').onclick = () => {
     savedDrawing = {
       rows: results,
       context: exportContext(),
+      note: coach.predictionNote,
       filename: pngName(),
       image: tracking ? scene.snapshot() : inkSnapshot(),
     };
@@ -1007,6 +1041,7 @@ function exportContext() {
       : {
           personal_applied: 0,
           personal_count: 0,
+          personal_status: 'unused',
           community_applied: 0,
           community_count: 0,
           community_revision: '',
@@ -1193,7 +1228,7 @@ async function train(mode = currentView(), requestedId = initialLetterId) {
   if (isMulticlass) {
     const next = await trainedFrames('jamo', config, () =>
       runTraining([rasterInk, createJamo], trainJamo, config, epochNumber => {
-        $('loading').textContent = '자모 51종 학습 중　' + epochNumber + ' / 36';
+        $('loadingMessage').textContent = '자모 51종 학습 중　' + epochNumber + ' / 36';
       }),
     );
     if (next !== letterFrames) atlas = createAtlas(jamo, next);
@@ -1327,11 +1362,13 @@ function followAddress() {
   const target = saved ?? readAddress(fragmentOnly ? { hash: location.hash, search: '' } : location);
   lastAddress = url;
   stop();
+  blockDownload?.abort('navigate');
   navigation = navigation.then(async () => {
     if (url !== location.href) return;
     for (const modal of document.querySelectorAll('dialog[open]')) modal.close();
     await switchTask(target.all, target.syllables, target.mode, target);
-    if (url === location.href) syncAddress(false, !fragmentOnly || !location.search);
+    if (url === location.href)
+      syncAddress(false, blockMode === target.syllables && (!fragmentOnly || !location.search));
   });
 }
 window.addEventListener('popstate', followAddress);

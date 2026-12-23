@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { blocks, blockAtlas } = require('../scripts/models.cjs');
+const { blocks, blockAtlas, answerScore } = require('../scripts/models.cjs');
 const atlas = blockAtlas();
 
 const all = atlas.subset(),
@@ -38,18 +38,28 @@ console.log(
   last.rightB,
   last.diff.length,
 );
-for (let c of '가나다라마사아자카하한글쀍꽥뷁닭훌삶값밖왜웬읽힣') {
-  const i = blocks.index(c),
-    r = atlas.record(i);
-  const { a, b } = atlas.classify(blocks.image(i, 0))[35];
-  console.log(c, blocks.parts(i).join(''), a.label, b.label, r.scores[35].a.label, r.scores[35].b.label);
-  for (const [j, row] of r.scores.entries())
+// 범위 CSV는 학습 시 저장한 16비트 점수, 상세 CSV는 브라우저 계산값을 쓴다.
+let checked = 0,
+  maxError = 0;
+for (const i of all.indices) {
+  const label = blocks.labels[i];
+  for (const [j, row] of atlas.record(i).scores.entries()) {
     for (const k of ['a', 'b']) {
       const pred = row[k],
         record = all.frames[j][k];
-      assert.equal(pred.label, blocks.labels[record.winner[i]]);
-      assert(Math.abs(pred.score - record.score[i]) < 0.0001);
-      assert.equal(pred.ranked.length, 3);
+      const where = label + ' ' + (j + 1) + '회차 ' + k;
+      assert.equal(pred.label, blocks.labels[record.winner[i]], where);
+      assert.equal(pred.ranked.length, 3, where);
+      const error = Math.max(
+        Math.abs(pred.score - record.score[i]),
+        Math.abs(answerScore(pred, label) - record.target[i]),
+      );
+      assert(error <= 1 / 65535, where + ' 점수 차이 ' + error);
+      maxError = Math.max(maxError, error);
+      checked++;
     }
+  }
 }
+assert.equal(checked, 11172 * 36 * 2);
+console.log('완성형 전체 판정', checked, '건 일치, 최대 점수 차이', maxError);
 assert(last.rightA > 10500 && last.rightB > 10500);

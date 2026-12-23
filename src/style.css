@@ -1885,6 +1885,27 @@ main:not(.drawing) h1 {
   gap: 20px;
   align-content: center;
 }
+#blockLoading {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+  max-width: min(280px, 90vw);
+  word-break: keep-all;
+}
+#modelProgress {
+  width: 220px;
+  accent-color: var(--a);
+}
+#predictionNote {
+  margin: 6px 0;
+  color: var(--b);
+  font-size: 12px;
+  line-height: 1.5;
+  word-break: keep-all;
+}
 #loading:before {
   content: '';
   width: 45px;

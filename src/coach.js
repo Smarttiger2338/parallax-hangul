@@ -282,7 +282,7 @@ function createCoach({ tasks, redraw, format, custom }) {
 
   // 획 배열은 예시를 보거나 이전 글씨로 돌아와도 유지된다. 입력값은 이 탭에서만 보관한다.
   const answers = new WeakMap();
-  let draft, revision;
+  let draft;
 
   function rememberAnswer(value, data) {
     if (!draft) return;
@@ -291,20 +291,15 @@ function createCoach({ tasks, redraw, format, custom }) {
     answers.set(draft, labels);
   }
 
-  // 다른 모드에서 이어 쓴 경우에도 원래 그림과 일치할 때만 정답을 동기화한다.
-  function checkPixels(strokes, kind, pixels) {
-    const answer = answers.get(strokes)?.[kind];
-    if (!answer?.data) return;
-    const x = pixels === undefined ? tasks[kind].pixels(strokes) : pixels;
-    if (!x || cache.get(kind).adapter.encode(x) !== answer.data) answer.data = null;
-  }
-
+  // 획을 취소해 원본으로 돌아올 수 있으므로 다른 그림을 그리는 동안에도 연결은 보관한다.
   function draftAnswer(strokes, kind, pixels) {
     const answer = answers.get(strokes)?.[kind];
+    if (!answer?.data) return answer?.value ?? '';
     const state = cache.get(kind);
-    if (!answer) return '';
-    checkPixels(strokes, kind, pixels);
-    if (answer.data && !state.job && !state.problem) {
+    const x = pixels === undefined ? tasks[kind].pixels(strokes) : pixels;
+    if (!x || state.adapter.encode(x) !== answer.data) return answer.value;
+    // 저장 공간이 부족해도 이 탭에서 수정한 정답은 이미 모델에 반영됐다.
+    if (!state.job && (!state.problem || state.problem === 'write')) {
       const label = state.failed
         ? state.failed.find(entry => entry.data === answer.data)?.label
         : state.adapter.labelFor(answer.data);
@@ -322,10 +317,10 @@ function createCoach({ tasks, redraw, format, custom }) {
     const changed = draft !== next || current?.kind !== kind;
     current = stateFor(kind);
     draft = next;
-    if (changed || (draft && revision !== current.revision && !current.job))
-      input.value = draftAnswer(draft, kind, x);
-    else checkPixels(draft, kind, x);
-    revision = current.job ? null : current.revision;
+    if (changed || answers.get(draft)?.[kind]?.data) {
+      const value = draftAnswer(draft, kind, x);
+      if (input.value !== value) input.value = value;
+    }
     image = x;
     isExample = !!example;
     rows = null;
@@ -710,7 +705,17 @@ function createCoach({ tasks, redraw, format, custom }) {
       }
     }
   });
+  function personalProblem(state) {
+    return state.failed ? 'restore' : state.originals.size ? 'corrupt' : state.problem || null;
+  }
   return {
+    get predictionNote() {
+      if (!active || isExample || !current?.applied || !rows) return '';
+      const problem = personalProblem(current);
+      if (problem !== 'read' && problem !== 'corrupt') return '';
+      const source = current.adapter.count ? '이 탭에 남아 있는 학습 기록으로' : '개인 학습 없이';
+      return '임시 판정 · ' + source + ' 판정했습니다. 내 학습 기록에서 복구하세요.';
+    },
     classify,
     draftAnswer,
     metadata(kind) {
@@ -721,6 +726,7 @@ function createCoach({ tasks, redraw, format, custom }) {
       return {
         personal_applied: Number(!!personal && state.applied),
         personal_count: personal,
+        personal_status: (state && personalProblem(state)) || 'ok',
         community_applied: Number(enabled && !!common),
         community_count: common,
         community_revision: revision,
@@ -732,7 +738,7 @@ function createCoach({ tasks, redraw, format, custom }) {
       const { classify, labels, example, error } = tasks[kind];
       return {
         personal: state.adapter,
-        personalProblem: state.failed ? 'restore' : state.originals.size ? 'corrupt' : state.problem || null,
+        personalProblem: personalProblem(state),
         restoring: progressText(state),
         classify,
         labels,

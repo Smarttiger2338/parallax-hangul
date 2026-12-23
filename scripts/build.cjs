@@ -16,7 +16,11 @@ function buildSite(output) {
         versions.set(file, createHash('sha256').update(data).digest('hex').slice(0, 16));
         fs.writeFileSync(path.join(output, file), data);
       }
-      return attr + '="' + file + '?v=' + versions.get(file) + '"';
+      const url = attr + '="' + file + '?v=' + versions.get(file) + '"';
+      // 전송 압축을 풀고 난 크기를 기준으로 다운로드 진행률을 계산한다.
+      if (attr === 'data-weights')
+        return url + ' data-bytes="' + fs.statSync(path.join(root, file)).size + '"';
+      return url;
     },
   );
   fs.writeFileSync(path.join(output, 'index.html'), result);

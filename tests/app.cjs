@@ -8,6 +8,7 @@ const app = fs.readFileSync('src/app.js', 'utf8');
 function page(url) {
   const element = () => ({
     setAttribute() {},
+    removeAttribute() {},
     setCustomValidity(message) {
       this.error = message;
     },
@@ -25,6 +26,9 @@ function page(url) {
     URLSearchParams,
     Blob,
     clearInterval,
+    AbortController,
+    setTimeout: (fn, ms) => setTimeout(fn, ms).unref(),
+    clearTimeout,
     Option: class {},
     location: new URL(url, 'https://example.org/'),
     window: { addEventListener() {} },
@@ -69,6 +73,7 @@ function page(url) {
       metadata: () => ({
         personal_applied: 0,
         personal_count: 2,
+        personal_status: 'read',
         community_applied: 1,
         community_count: 1,
         community_revision: 'abcdef',
@@ -134,6 +139,7 @@ async function checkExports() {
       assert.equal(field('experiment_at'), '2026-12-21T01:00:00.000Z');
       assert.equal(field('personal_count'), source === 'handwriting' ? '2' : '0');
       assert.equal(field('personal_applied'), '0');
+      assert.equal(field('personal_status'), source === 'handwriting' ? 'read' : 'unused');
       assert.equal(field('community_applied'), source === 'handwriting' ? '1' : '0');
       assert.equal(field('community_revision'), source === 'handwriting' ? 'abcdef' : '');
     }
@@ -441,3 +447,34 @@ checkSavedDrawing().catch(error => {
   assert.equal(context.centered, true);
   assert.equal(context.restored.scale, 2.25);
 }
+
+async function checkSlowDownload() {
+  const { run, get, context } = page('#binary');
+  const timers = new Map();
+  context.setTimeout = (fn, ms) => {
+    timers.set(ms, fn);
+    return ms;
+  };
+  context.clearTimeout = ms => timers.delete(ms);
+  context.loadCheckpoints = (signal, progress) =>
+    new Promise((_, reject) => {
+      progress(1500000, 6000000);
+      signal.addEventListener('abort', () => reject(signal.reason));
+    });
+  const modal = get('loadError');
+  modal.showModal = () => (modal.open = true);
+  const waiting = run('prepareBlocks()');
+  assert.equal(get('modelProgress').value, 25);
+  assert.equal(get('slowDownload').hidden, true);
+  timers.get(8000)();
+  assert.equal(get('slowDownload').hidden, false);
+  timers.get(120000)();
+  assert.equal(await waiting, false);
+  assert.equal(modal.open, true);
+  assert.match(get('errorText').textContent, /초과/);
+  assert.equal(timers.size, 0);
+}
+checkSlowDownload().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

@@ -11,6 +11,7 @@ try {
   buildSite(target);
   const html = fs.readFileSync(path.join(target, 'index.html'), 'utf8');
   assert.match(html, /data-weights="src\/block-weights\.js\?v=/);
+  assert.ok(html.includes('data-bytes="' + fs.statSync('src/block-weights.js').size + '"'));
   for (const [, file, version] of html.matchAll(/"(src\/[^"?]+)(?:\?v=([a-f0-9]+))?"/g)) {
     assert.equal(version, createHash('sha256').update(fs.readFileSync(file)).digest('hex').slice(0, 16));
     assert.ok(fs.readFileSync(file).equals(fs.readFileSync(path.join(target, file))));

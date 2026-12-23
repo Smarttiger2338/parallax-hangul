@@ -70,6 +70,18 @@ const context = {
 };
 vm.runInNewContext(fs.readFileSync('src/lab.js', 'utf8') + '\nsetupAnalysis();', context);
 
+context.glyph = blocks.index('각');
+$('openAnalysis').onclick();
+assert.match($('mistakeName').textContent, /^정답 결/);
+tabs.get('heat').onclick();
+assert.match($('heatNote').textContent, /^각/);
+assert.equal($('returnSource').hidden, true);
+tabs.get('mistakes').onclick();
+$('openHeat').onclick();
+assert.match($('heatNote').textContent, /^결/);
+$('returnSource').onclick();
+assert.match($('heatNote').textContent, /^각/);
+context.glyph = blocks.index('결');
 for (const button of [tabs.get('heat'), $('openHeat')]) {
   $('openAnalysis').onclick();
   $('mistakeKind').value = '4';

@@ -93,10 +93,11 @@ function setupAnalysis() {
     $(id).onclick = () => {
       selected = ids[(ids.indexOf(selected) + step + ids.length) % ids.length];
       showMistake();
+      heatSource(selected);
     };
   }
   $('openScene').onclick = () => go(at);
-  // 오답에서 넘어온 두 경로 모두 현재 표본을 사용한다.
+  // 목록의 첫 오답은 미리보기다. 직접 이동하거나 히트맵 보기를 눌렀을 때만 대상을 바꾼다.
   let heatIndex, pickedCell;
   function heatSource(index) {
     if (heatIndex === index) return;
@@ -113,7 +114,11 @@ function setupAnalysis() {
     heatSource(writing ? null : glyph);
     heat();
   };
-  $('openHeat').onclick = () => show('heat');
+  $('openHeat').onclick = () => {
+    if (selected == null) return;
+    heatSource(selected);
+    show('heat');
+  };
 
   const shape = {},
     sliders = [];
@@ -188,7 +193,8 @@ function setupAnalysis() {
       $('heatNote').textContent = '입력판에 한 글자를 쓰면 두 모델의 히트맵을 볼 수 있습니다.';
       return;
     }
-    $('heatNote').textContent = sourceName + ' · ' + (useHandwriting ? '현재 학습 설정' : '기본 모델');
+    $('heatNote').textContent =
+      sourceName + ' · ' + (useHandwriting ? coach.predictionNote || '현재 학습 설정' : '기본 모델');
     const predict = x => coach.predictAt(taskKind(), x, at, useHandwriting);
     const pixels = transformInk(source, shape);
     const baseline = predict(pixels);
@@ -644,7 +650,6 @@ function setupAnalysis() {
     if (panel === 'effects') effects();
   }
   function show(next) {
-    if (panel === 'mistakes' && next !== 'mistakes' && selected != null) heatSource(selected);
     panel = next;
     for (const b of tabs) {
       const active = b.dataset.panel === panel;

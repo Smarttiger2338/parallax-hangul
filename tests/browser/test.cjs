@@ -82,6 +82,8 @@ async function checkCorrection(page) {
   await page.click('#editTestForm button[type=submit]');
   await page.click('#lessons .dismiss');
   assert.equal(await page.inputValue('#truth'), '기');
+  await stroke(page, [0.35, 0.2], [0.7, 0.2]);
+  await page.click('#undo');
   const other = await page.context().newPage();
   await other.goto(page.url());
   await other.click('#manageLessons');
@@ -143,6 +145,22 @@ async function checkMobile(page) {
   assert.equal(await page.getAttribute('#touchMode', 'aria-pressed'), 'false');
 }
 
+async function checkLoading(page, origin) {
+  const weights = '**/block-weights.js*';
+  await page.route(weights, () => {});
+  await page.goto(origin + '/#syllables');
+  await page.locator('#skipBlocks').waitFor();
+  await page.click('#skipBlocks');
+  await page.locator('#allLetters[aria-pressed=true]').waitFor();
+  assert.ok(await page.isHidden('#loading'));
+  await page.unroute(weights);
+  await page.route(weights, route => route.fulfill({ status: 503 }), { times: 1 });
+  await page.click('#syllables');
+  await page.click('#retry');
+  await page.locator('#syllables[aria-pressed=true]').waitFor();
+  assert.equal(await page.locator('#modelProgress').getAttribute('value'), '100');
+}
+
 async function run() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'parallax-browser-'));
   let browser;
@@ -163,7 +181,8 @@ async function run() {
       const file = path.join(dir, url.pathname === '/' ? 'index.html' : url.pathname);
       return fs.existsSync(file) ? route.fulfill({ path: file }) : route.fulfill({ status: 404 });
     });
-    await page.goto(origin + '/#write-block');
+    await checkLoading(page, origin);
+    await page.goto(origin + '/?epoch=36#write-block');
     await page.locator('main:not([inert])').waitFor();
     await checkDrawing(page);
     await checkEvaluation(page);
@@ -196,6 +215,11 @@ async function run() {
     assert.match(rows[36], /^36,각,각,0\.99999.*float64$/);
     await page.click('#openAnalysis');
     await page.click('[data-panel="heat"]');
+    assert.match(await page.textContent('#heatNote'), /^각/);
+    assert.ok(await page.isHidden('#returnSource'));
+    await page.click('[data-panel="mistakes"]');
+    await page.click('#openHeat');
+    assert.match(await page.textContent('#heatNote'), /^결/);
     await page.click('#returnSource');
     await page.locator('#heatReadout').filter({ hasText: '최대' }).waitFor();
     const map = page.locator('#mapA');

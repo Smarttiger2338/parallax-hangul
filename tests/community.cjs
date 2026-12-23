@@ -253,3 +253,44 @@ checkLocal().catch(error => {
   console.error(error);
   process.exitCode = 1;
 });
+
+async function checkBackoff() {
+  const nodes = {},
+    hits = [],
+    delays = [];
+  let time = 0;
+  const create = require('node:vm').runInNewContext(
+    fs.readFileSync('src/community.js', 'utf8') + '\ncreateCommunity;',
+    {
+      location: new URL('https://example.org'),
+      window: { navigator: { onLine: true }, addEventListener() {}, dispatchEvent() {} },
+      document: { getElementById: id => (nodes[id] ??= {}), addEventListener() {} },
+      createFeedback,
+      AbortSignal,
+      Event,
+      lessonCount: String,
+      setInterval() {},
+      clearTimeout() {},
+      setTimeout: (_, delay) => delays.push(delay),
+      Date: { now: () => time },
+      async fetch() {
+        hits.push(time);
+        return { ok: false, status: 503 };
+      },
+    },
+  );
+  const api = create({ tasks: { binary: { labels: labels.binary } } });
+  for (; time <= 136000; time += 1000) {
+    api.select('binary');
+    api.snapshot('binary', true);
+    await new Promise(setImmediate);
+  }
+  assert.deepEqual(hits, [0, 5000, 15000, 35000, 75000, 135000]);
+  assert.deepEqual(delays, [5000, 10000, 20000, 40000, 60000, 60000]);
+  await api.retry('binary');
+  assert.equal(hits.at(-1), time);
+}
+checkBackoff().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

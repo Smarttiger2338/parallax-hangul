@@ -537,3 +537,58 @@ for (const preview of [false, true]) {
   assert.equal(coach.evaluation('binary').personal.labelFor(sample.data), 'ㅇ');
 }
 console.log('복원 실패 후 편집 차단과 모드 전환 시 변경된 글씨의 정답 유지 확인');
+
+{
+  const { get, teach, localStorage, data } = open();
+  teach();
+  localStorage.full = true;
+  get('manageLessons').onclick();
+  get('lessonList').children[0].children[2].onclick();
+  get('editLabel').value = 'ㅇ';
+  get('editTestForm').onsubmit(submit);
+  assert.equal(get('truth').value, 'ㅇ');
+  assert.equal(JSON.parse(data.get(key))[0].label, 'ㅁ');
+  localStorage.full = false;
+  get('retrySave').onclick();
+  assert.equal(get('truth').value, 'ㅇ');
+  get('teachForm').onsubmit(submit);
+  assert.deepEqual(JSON.parse(data.get(key)), [sample]);
+}
+for (const manual of [false, true]) {
+  const { get, teach, switchMode, events, data } = open();
+  teach();
+  const y = x.slice();
+  y[31] = 1;
+  switchMode('binary', y);
+  data.set(key, JSON.stringify([sample]));
+  events.storage({ key });
+  assert.equal(get('truth').value, 'ㅁ');
+  if (manual) {
+    get('truth').value = '';
+    get('truth').oninput();
+  }
+  switchMode('binary', x);
+  assert.equal(get('truth').value, manual ? '' : 'ㅇ');
+}
+for (const problem of ['read', 'corrupt']) {
+  const { coach, teach, events, get, localStorage, data } = open();
+  teach();
+  const read = localStorage.getItem;
+  if (problem === 'corrupt') data.set(key, '{');
+  else
+    localStorage.getItem = () => {
+      throw Error('read');
+    };
+  events.storage({ key });
+  assert.match(coach.predictionNote, /임시 판정.*남아 있는/);
+  assert.equal(coach.metadata('binary').personal_status, problem);
+  assert.equal(coach.metadata('binary').personal_applied, 1);
+  localStorage.getItem = read;
+  get('manageLessons').onclick();
+  if (problem === 'corrupt') {
+    get('recoverLessons').onclick();
+    get('recoverLessons').onclick();
+  } else get('retrySave').onclick();
+  assert.equal(coach.predictionNote, '');
+  assert.equal(coach.metadata('binary').personal_status, 'ok');
+}

@@ -79,10 +79,9 @@ function createCommunity({ tasks, custom, changed, history }) {
 
   async function sync(state, force = false) {
     if (!state || localOnly(state) || state.busy) return;
-    const interval = state.error ? 5000 : 120000;
-    if (!force && state.last && Date.now() - state.last < interval) return;
+    if (!force && Date.now() < state.nextSync) return;
     if (state.timer) clearTimeout(state.timer);
-    state.last = Date.now();
+    state.nextSync = Date.now() + 120000;
     state.busy = true;
     status();
     const { kind } = state;
@@ -144,13 +143,13 @@ function createCommunity({ tasks, custom, changed, history }) {
         for (const item of error === missingIndex ? states.values() : [state]) {
           if (item.timer) clearTimeout(item.timer);
           item.error = item.retryOnline = false;
-          item.failures = item.last = 0;
+          item.failures = item.nextSync = 0;
         }
         return;
       }
       state.error = true;
       state.failures = (state.failures || 0) + 1;
-      state.last = Date.now();
+      state.nextSync = Date.now() + Math.min(60000, 5000 * 2 ** (state.failures - 1));
     } finally {
       state.progress = '';
       state.controller = null;
@@ -164,7 +163,7 @@ function createCommunity({ tasks, custom, changed, history }) {
           state.retryOnline = false;
           window.dispatchEvent(new Event('communitysync'));
           if (!localOnly(state) && state.error && window.navigator?.onLine && !state.busy) {
-            const delay = Math.min(60000, 5000 * 2 ** (state.failures - 1));
+            const delay = Math.max(0, state.nextSync - Date.now());
             state.timer = setTimeout(() => {
               if (states.get(kind) === state && needed(state) && !document.hidden) sync(state, true);
             }, delay);
@@ -177,7 +176,7 @@ function createCommunity({ tasks, custom, changed, history }) {
   function stateFor(kind) {
     if (!states.has(kind)) {
       const { labels, classify } = tasks[kind];
-      states.set(kind, { kind, adapter: createFeedback(kind, labels, classify), numbers: [], last: 0 });
+      states.set(kind, { kind, adapter: createFeedback(kind, labels, classify), numbers: [], nextSync: 0 });
     }
     return states.get(kind);
   }
