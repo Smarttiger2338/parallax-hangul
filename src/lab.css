@@ -642,3 +642,216 @@
   color: var(--muted);
   margin-bottom: 0;
 }
+
+#studyMenu {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+}
+#studyMenu button {
+  width: 100%;
+  padding: 0;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+}
+#studyMenu button[aria-pressed='true'] {
+  color: var(--a);
+  border-color: currentColor;
+}
+#study .labLine:not(#studyMenu) {
+  flex-wrap: wrap;
+}
+#study h3 {
+  margin-bottom: 4px;
+}
+.studyBox {
+  background: #0a121c;
+  border: 1px solid var(--line);
+  padding: 16px;
+  border-radius: 14px;
+  overflow-wrap: anywhere;
+}
+.studyGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 14px 0;
+}
+.studyGrid:empty {
+  display: none;
+}
+.studyGrid > div {
+  color: var(--a);
+  min-width: 0;
+}
+.studyGrid > div:nth-child(2) {
+  color: var(--b);
+}
+.studyGrid small,
+.studyGrid span {
+  display: block;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.studyGrid span {
+  color: #becdde;
+  word-break: keep-all;
+}
+.studyGrid strong {
+  display: block;
+  margin: 4px 0;
+  font-size: clamp(18px, 4vw, 25px);
+}
+#study .studyGrid canvas {
+  margin: 9px auto;
+  width: 100%;
+  cursor: crosshair;
+  outline: 1px solid #2b3e52;
+}
+#pairForm .studyGrid > div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+#study #pairForm canvas {
+  max-width: 224px;
+  touch-action: none;
+  image-rendering: auto;
+  background-color: #080f18;
+  background-image:
+    linear-gradient(90deg, transparent 49.75%, #23303c 50%, transparent 50.25%),
+    linear-gradient(transparent 49.75%, #23303c 50%, transparent 50.25%);
+}
+#study #raceChart,
+#study #pairChart {
+  width: 100%;
+  cursor: pointer;
+  image-rendering: auto;
+}
+#study .labLine > div:has(canvas) {
+  margin: 0;
+}
+#unitImage canvas,
+#publicPreview canvas,
+#replayImages canvas {
+  width: 62px;
+  background: #080f19;
+  border-radius: 8px;
+  image-rendering: pixelated;
+}
+#unitName {
+  margin-right: auto;
+  word-break: keep-all;
+}
+#unitSlider {
+  width: 0;
+}
+#unitNumber {
+  min-width: 80px;
+}
+#pairLabel,
+#raceForm label {
+  flex: 1;
+  min-width: 82px;
+}
+#raceForm {
+  align-items: end;
+}
+#raceForm label {
+  font-size: 12px;
+  color: var(--muted);
+}
+#raceForm input {
+  color: var(--ink);
+}
+#raceForm label:first-child {
+  flex: 2;
+  min-width: 130px;
+}
+#raceForm button {
+  min-height: 40px;
+}
+#exchange {
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+}
+#study #exchange .labLine > * {
+  margin: 0;
+}
+#publicTest label {
+  display: flex;
+  align-items: flex-start;
+  line-height: 1.6;
+}
+#testConsent {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+#publicDraft {
+  white-space: normal;
+}
+#publicTest {
+  max-width: min(92vw, 440px);
+}
+#testList div {
+  flex-wrap: wrap;
+}
+#analysis #study p[role='status']:not(:empty) {
+  color: #c2e6f8;
+}
+@media (max-width: 440px) {
+  #analysisTabs button,
+  #studyMenu button {
+    font-size: 11px;
+    padding-inline: 2px;
+  }
+  #analysisTabs {
+    gap: 1px;
+    padding: 3px;
+  }
+  #analysisTabs button[data-panel='heat'] {
+    flex-grow: 1.35;
+  }
+  #study .studyGrid {
+    gap: 8px;
+  }
+  .studyBox {
+    padding: 10px;
+  }
+  #study .labLine {
+    gap: 6px;
+  }
+  #study button.border {
+    padding-inline: 8px;
+    font-size: 12px;
+  }
+  #analysis #study .labLine input[type='text'],
+  #analysis #study .labLine input[type='number'] {
+    font-size: 16px;
+    padding: 8px;
+  }
+  #study #raceForm button {
+    flex-grow: 1;
+  }
+  #study #unitLayer {
+    max-width: 130px;
+  }
+  #study #replayImages canvas {
+    width: 42px;
+  }
+}
+
+#seri a {
+  color: var(--a);
+}
+#seri .labLine {
+  margin-top: 0;
+}
+#seriGroup {
+  max-width: 130px;
+}
+#study #unitSlider {
+  min-width: 76px;
+}

@@ -362,6 +362,7 @@
           <button data-panel="mistakes">오답 분석</button>
           <button data-panel="heat">히트맵 · 변형</button>
           <button data-panel="effects">학습 효과</button>
+          <button data-panel="study">실험실</button>
         </div>
         <label class="analysisTime"
           ><span id="analysisScope"></span
@@ -487,8 +488,8 @@
 
       <section id="effects" hidden>
         <p>
-          새로 쓴 글씨와 정답을 평가용으로 따로 저장하세요. 이 브라우저에서만 비교하며, 평가 기록은 학습하거나
-          공개하지 않습니다.
+          새로 쓴 글씨와 정답을 평가용으로 따로 저장하세요. 브라우저에 저장하며, 직접 공개 제출한 한 장만
+          GitHub에서 평가에 사용합니다.
         </p>
         <button id="testDraw" class="action border">직접 그리기로 이동</button>
         <div id="testBody">
@@ -550,6 +551,218 @@
           <button id="moreTests" class="action border" hidden>기록 더 보기</button>
         </div>
       </section>
+      <section id="study" hidden>
+        <div class="labLine" id="studyMenu">
+          <button data-study="field">손글씨 검증</button>
+          <button data-study="units">신경망 내부</button>
+          <button data-study="race">구조 비교</button>
+          <button data-study="pair">필체 실험</button>
+        </div>
+        <div id="field">
+          <h3>사람이 쓴 글씨를 얼마나 맞힐까?</h3>
+          <div id="seri" class="studyBox">
+            <div class="labLine">
+              <b>SERI95 · 36회차 고정</b>
+              <select id="seriGroup" aria-label="실제 손글씨 검증 범위">
+                <option value="all">전체</option>
+                <option value="open">받침 없음</option>
+                <option value="closed">받침 있음</option>
+              </select>
+            </div>
+            <div id="seriResults" class="studyGrid" role="status"></div>
+            <p id="seriNote"></p>
+            <details>
+              <summary>합성 글씨와 차이가 큰 이유</summary>
+              <p>
+                학습에 쓴 생성기로 만든 별도 검증 그림에서는 A가 98.84%, B가 98.63%를 맞혔습니다. 손으로 쓴
+                글씨는 획의 연결과 배치가 다르고, 스캔한 그림을 입력으로 바꾸는 방식도 결과에 영향을 줄 수
+                있습니다.
+              </p>
+              <p>
+                기본 모델 block-v2로
+                <a href="https://github.com/callee2006/HangulDB" target="_blank" rel="noopener noreferrer"
+                  >HangulDB</a
+                >의 SERI95 검증 자료 520자, 51,785장을 판정했습니다. 원본 정답에 오류가 있을 수 있습니다.
+                <a
+                  href="https://github.com/Smarttiger2338/parallax-hangul/blob/main/docs/experiments.md#seri95"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  >측정 방법</a
+                >
+              </p>
+            </details>
+          </div>
+          <h3>사이트 참여자 평가</h3>
+          <p>GitHub에 평가용으로 제출된 글씨를 기본 설정의 두 모델로 읽습니다. 위에서 회차를 바꿔 보세요.</p>
+          <div class="studyBox">
+            <b id="fieldCount" role="status"></b>
+            <div id="fieldResults" class="studyGrid"></div>
+            <p id="fieldDiff"></p>
+            <button class="border" id="fieldReload">집계 새로고침</button>
+          </div>
+          <p>
+            제출자가 직접 입력한 정답을 사용합니다. 같은 그림은 한 번만 세고, 정답이 충돌하거나 공동 학습에
+            제출된 그림은 제외합니다. 계정 수는 작성자 수와 다를 수 있어요.
+          </p>
+          <button class="action" id="fieldStart">같은 글자 두 번 쓰기</button>
+          <p>두 번째 글씨를 평가용으로 제출할 수 있어요. 기존 기록은 학습 효과에서 ‘공개’를 선택하세요.</p>
+        </div>
+        <div id="units" hidden>
+          <div id="unitEmpty">
+            <p>글씨를 그리면 그 글씨에 반응한 뉴런을 볼 수 있어요.</p>
+            <button class="action border" id="unitDraw">직접 그리기</button>
+          </div>
+          <div id="unitBody">
+            <div class="labLine">
+              <div id="unitImage"></div>
+              <b id="unitName"></b
+              ><select id="unitLayer" aria-label="은닉층 선택"></select>
+            </div>
+            <p id="unitGuide"></p>
+            <div class="studyGrid">
+              <div><b>모델 A</b><canvas id="unitsA" aria-label="모델 A 뉴런 활성값"></canvas></div>
+              <div><b>모델 B</b><canvas id="unitsB" aria-label="모델 B 뉴런 활성값"></canvas></div>
+            </div>
+            <label class="labLine"
+              ><span id="unitNumber"></span
+              ><input type="range" id="unitSlider" min="1" aria-label="뉴런 번호"
+            /></label>
+            <div class="studyBox">
+              <b>선택한 뉴런을 끄면?</b>
+              <div id="unitScores" class="studyGrid" role="status"></div>
+              <p>
+                선택한 값만 0으로 바꿔 원래 1위 글자의 점수를 다시 계산합니다. 개인·공동 학습 보정 전의
+                결과입니다.
+              </p>
+            </div>
+          </div>
+        </div>
+        <div id="race" hidden>
+          <h3>은닉층이 하나 더 있으면 달라질까?</h3>
+          <p>
+            별도 모델 두 개를 브라우저에서 학습합니다. 글자마다 합성 그림 32장으로 학습하고 다른 16장으로
+            검증합니다. 자료와 순서, 학습률은 같습니다.
+          </p>
+          <form class="labLine" id="raceForm">
+            <label
+              >비교할 글자<input type="text" id="raceLetters" required maxlength="16" autocomplete="off"
+            /></label>
+            <label>시드<input type="number" min="0" max="999999" id="raceSeed" value="42" required /></label>
+            <button class="border">36회 학습</button>
+          </form>
+          <p id="raceStatus" role="status"></p>
+          <div class="studyBox" id="raceOutput" hidden>
+            <b id="raceTitle"></b>
+            <div class="studyGrid" id="raceCards"></div>
+            <p>검증 정확도 · 위쪽일수록 높음</p>
+            <canvas
+              id="raceChart"
+              width="1024"
+              height="280"
+              aria-label="선형 분류기와 신경망의 36회 검증 정확도"
+            ></canvas>
+            <p id="raceReadout"></p>
+            <details>
+              <summary>비교 조건과 손실 읽기</summary>
+              <p>
+                선형 모델은 입력을 바로 분류하고, 신경망은 ReLU 뉴런 24개를 거칩니다. 두 모델 모두 8장씩
+                경사하강법으로 학습합니다. 초기값은 구조별로 다르고, 시드를 고정하면 같은 실험이 재현됩니다.
+                손실은 정답에 높은 점수를 줄수록 작아집니다. 이 결과는 선택한 글자에만 해당합니다.
+              </p>
+            </details>
+          </div>
+        </div>
+        <div id="pair" hidden>
+          <h3>내 글씨 한 장을 가르치면?</h3>
+          <p>
+            두 칸에 같은 글자를 따로 써 보세요. 첫 글씨로만 기본 모델을 보정해 두 번째 글씨를 읽습니다. 내
+            학습 기록과 공동 학습에는 영향을 주지 않아요.
+          </p>
+          <form id="pairForm">
+            <div class="studyGrid">
+              <div>
+                <b>1 · 가르칠 글씨</b
+                ><canvas id="pairTrain" width="480" height="480" aria-label="학습할 글씨 입력"></canvas>
+                <button type="button" class="border" id="trainUndo">한 획 취소</button>
+              </div>
+              <div>
+                <b>2 · 시험할 글씨</b
+                ><canvas id="pairTest" width="480" height="480" aria-label="평가할 글씨 입력"></canvas>
+                <button type="button" class="border" id="pairUndo">한 획 취소</button>
+              </div>
+            </div>
+            <div class="labLine">
+              <input
+                type="text"
+                id="pairLabel"
+                maxlength="5"
+                required
+                autocomplete="off"
+                aria-label="두 글씨의 정답"
+              />
+              <button class="border">학습 전후 비교</button
+              ><button class="border" type="button" id="pairClear">지우기</button>
+            </div>
+          </form>
+          <p role="status" id="pairStatus"></p>
+          <div class="studyBox" id="pairOutput" hidden>
+            <b id="pairTitle"></b>
+            <div class="studyGrid" id="pairCards"></div>
+            <p>두 번째 글씨의 정답 점수 · 점선은 학습 전, 실선은 학습 후</p>
+            <canvas
+              id="pairChart"
+              width="1024"
+              height="280"
+              aria-label="모델별 학습 전후 36회 정답 점수"
+            ></canvas>
+            <p id="pairReadout"></p>
+            <button class="border" id="pairSubmit">두 번째 글씨 공개 평가에 제출</button>
+          </div>
+        </div>
+        <div id="exchange" hidden>
+          <h3>실험 공유와 재현</h3>
+          <p id="fileHint"></p>
+          <div class="labLine">
+            <button id="raceLink" class="border">재현 링크 복사</button>
+            <button id="saveStudy" class="border">결과 저장</button>
+            <button id="readStudy" class="border">파일 재현</button>
+            <input type="file" id="studyFile" hidden accept=".json,application/json" />
+          </div>
+          <input type="text" id="studyURL" aria-label="재현 링크" readonly hidden />
+          <p id="fileMessage" role="status"></p>
+          <div id="replayBox" class="studyBox" hidden>
+            <div class="labLine">
+              <b id="replayTitle"></b><button class="border" id="forgetReplay">비교 닫기</button>
+            </div>
+            <div id="replayImages" class="labLine"></div>
+            <p id="replayNote"></p>
+            <div class="studyGrid" id="replayResults"></div>
+            <p id="replayDelta"></p>
+          </div>
+        </div>
+      </section>
+    </dialog>
+    <dialog id="publicTest" aria-labelledby="publicTitle">
+      <div class="row">
+        <h2 id="publicTitle">평가용 손글씨 공개</h2>
+        <button class="dismiss" aria-label="닫기">
+          <svg><use href="#close" /></svg>
+        </button>
+      </div>
+      <div id="publicPreview" class="labLine"></div>
+      <p>
+        GitHub 이슈에 이 그림 한 장과 정답, 계정 이름이 공개됩니다. 평가 전용이며 공동 학습에는 쓰지 않습니다.
+        서명이나 개인 정보는 올리지 마세요.
+      </p>
+      <p>
+        검사를 통과하면 다음 배포부터 집계합니다. 이슈를 닫으면 다음 집계에서 빠집니다. 이미 공개한 이슈
+        내용은 남습니다.
+      </p>
+      <label
+        ><input id="testConsent" type="checkbox" /> 제가 직접 쓴 이 글씨와 정답을 공개 평가에 제공하는 데
+        동의합니다.</label
+      >
+      <button class="action" id="publicDraft" disabled>GitHub에서 제출 내용 확인 ↗</button>
     </dialog>
     <dialog id="editTest" aria-labelledby="editTitle">
       <h2 id="editTitle">평가 정답 수정</h2>
@@ -763,6 +976,10 @@
           새 글씨를 쓴 뒤 <b>학습 효과</b>에서 정답을 입력하고 <b>평가용으로 저장</b>을 누르세요. 같은 글씨를
           학습에 쓰면 평가에서 빠집니다.
         </p>
+        <p>
+          <b>실험실</b>에서 실제 손글씨 검증 결과를 보거나 뉴런 하나를 꺼 보세요. 구조 비교에서는 선형 모델과
+          신경망을 직접 학습하고 필체 실험에서는 같은 글자를 두 번 써서 학습 전후를 비교합니다.
+        </p>
       </details>
       <details>
         <summary>손글씨로 비교하기</summary>
@@ -872,6 +1089,8 @@
     <script src="src/coach.js"></script>
     <script src="src/training.js"></script>
     <script src="src/analysis.js"></script>
+    <script src="src/research.js"></script>
+    <script src="src/study.js"></script>
     <script src="src/lab.js"></script>
     <script src="src/app.js"></script>
   </body>

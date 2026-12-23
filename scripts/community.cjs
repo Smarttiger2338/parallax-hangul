@@ -49,6 +49,22 @@ function select(kind, items) {
   return chosen.reverse();
 }
 
+// 평가 이슈는 기본 모델로만 판정한다. 배포 파일에는 글씨와 계정 대신 집계만 남긴다.
+function benchmark(kind, rows, classify) {
+  const adapter = createFeedback(kind, labels[kind]);
+  const rounds = Array.from({ length: 36 }, () => ({ a: 0, b: 0, diff: 0 }));
+  const answer = p => (typeof p === 'number' ? (p >= 0.5 ? 'ㅇ' : 'ㅁ') : p.label);
+  for (const { data, label } of rows) {
+    classify(adapter.decode(data)).forEach(({ a, b }, j) => {
+      const result = rounds[j];
+      if (answer(a) === label) result.a++;
+      if (answer(b) === label) result.b++;
+      if (answer(a) !== answer(b)) result.diff++;
+    });
+  }
+  return { count: rows.length, authors: new Set(rows.map(r => r.author)).size, rounds };
+}
+
 function build(issues, dir) {
   const items = issues
     .map(parse)
@@ -57,14 +73,21 @@ function build(issues, dir) {
   const index = { version: 1, modes: {} };
   fs.mkdirSync(dir, { recursive: true });
   for (const kind of Object.keys(modes)) {
-    const chosen = select(kind, items);
-    const adapter = createFeedback(kind, labels[kind], chosen.length ? classifier(kind) : null);
+    const lessons = items.filter(row => row.kind === kind && !row.evaluation);
+    const trained = new Set(lessons.map(row => row.data));
+    const chosen = select(kind, lessons);
+    const heldOut = select(
+      kind,
+      items.filter(row => row.evaluation && !trained.has(row.data)),
+    );
+    const classify = chosen.length || heldOut.length ? classifier(kind) : null;
+    const adapter = createFeedback(kind, labels[kind], classify);
     adapter.restore(chosen);
     const records = adapter.exportModel().map((r, i) => ({ ...r, number: chosen[i].number }));
     const data = JSON.stringify(records);
     const revision = crypto.createHash('sha256').update(data).digest('hex').slice(0, 20);
     if (records.length) fs.writeFileSync(path.join(dir, kind + '-' + revision + '.json'), data);
-    index.modes[kind] = { revision, count: records.length };
+    index.modes[kind] = { revision, count: records.length, evaluation: benchmark(kind, heldOut, classify) };
   }
   fs.writeFileSync(path.join(dir, 'index.json'), JSON.stringify(index));
   return index;

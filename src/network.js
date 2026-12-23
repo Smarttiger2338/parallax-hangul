@@ -55,7 +55,7 @@ function createLab() {
     });
   }
 
-  function infer({ w, v }, { offsets, values }, hidden, adapt) {
+  function infer({ w, v }, { offsets, values }, hidden, adapt, inspect) {
     hidden.fill(0);
     for (let i = 0; i < offsets.length; i++) {
       const o = offsets[i],
@@ -66,6 +66,11 @@ function createLab() {
     for (let j = 0; j < H; j++) {
       hidden[j] = Math.tanh(hidden[j]);
       sum += v[j] * hidden[j];
+    }
+    if (inspect) {
+      inspect(0, hidden);
+      sum = 0;
+      for (let j = 0; j < H; j++) sum += v[j] * hidden[j];
     }
     if (adapt) {
       const logits = [0, sum];
@@ -155,5 +160,8 @@ function createLab() {
       emit({ e, a, b, weights: [A.snapshot(), B.snapshot()] });
     }
   }
-  return { probe, run, classify };
+  function inspect(model, image, visit) {
+    return infer(model, compact(image), new Float64Array(H), null, visit);
+  }
+  return { probe, run, classify, inspect };
 }

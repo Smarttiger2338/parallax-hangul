@@ -20,13 +20,14 @@ const files = [
   'feedback',
   'training',
   'analysis',
+  'research',
 ];
 const api = Function(
   files.map(source).join('\n') +
     `
   const jamo = createJamo(rasterInk);
   return {
-    fixture, rasterInk, jamo, lab: createLab(), blocks: createBlocks(jamo, rasterInk),
+    runPair, experimentScores, matchesExperiment, trainComparison, comparisonInput, inspectLayer, fixture, rasterInk, jamo, lab: createLab(), blocks: createBlocks(jamo, rasterInk),
     createAtlas, createBlockAtlas, decodeCheckpoints, createFeedback, mergeLessons, planLessonMerge, normalizeRecords,
     inkTrace, renderInkTrace, runTraining, trainBinary, createLab,
     trainingKey, trainedFrames, validTraining, syllableAccuracy, mistakeList, answerScore, occlusion, transformInk, createEvaluation

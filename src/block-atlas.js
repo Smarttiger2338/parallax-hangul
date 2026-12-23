@@ -1,9 +1,14 @@
-function blockLogits(layers, x) {
+function blockLogits(layers, x, inspect) {
+  let layer = 0;
   for (const { w, bias, n } of layers) {
     const y = new Float64Array(bias);
     for (let k = 0; k < x.length; k++) {
       const v = x[k];
       if (v > 0) for (let j = 0, u = k * n; j < n; j++) y[j] += v * w[u + j];
+    }
+    if (inspect && layer < layers.length - 1) {
+      for (let k = 0; k < y.length; k++) y[k] = Math.max(0, y[k]);
+      inspect(layer++, y);
     }
     x = y;
   }
@@ -43,8 +48,8 @@ function createBlockAtlas(blocks, weights) {
     return { layers, winner, score, target };
   }
 
-  function predict(model, x, adapt) {
-    x = blockLogits(model.layers, x);
+  function predict(model, x, adapt, inspect) {
+    x = blockLogits(model.layers, x, inspect);
     if (adapt) adapt(x);
 
     function top(start, end) {
@@ -113,5 +118,5 @@ function createBlockAtlas(blocks, weights) {
       K: size,
     };
   }
-  return { subset, record, classify, checkpoints };
+  return { subset, record, classify, checkpoints, predict };
 }

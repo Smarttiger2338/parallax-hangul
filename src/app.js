@@ -323,6 +323,7 @@ const tasks = {
     example: '예) 한',
     error: '가부터 힣까지 한 글자를 입력하세요.',
     labels: blocks.labels,
+    inspect: (at, key, x, visit) => blockAtlas.predict(blockAtlas.checkpoints[at][key], x, null, visit),
     weights: () => blockAtlas.checkpoints.map(({ a, b }) => [a.layers, b.layers]),
     classify: (x, adjust, at) => blockAtlas.classify(x, adjust, at),
   },
@@ -332,6 +333,7 @@ const tasks = {
     example: '예) ㅏ',
     error: '자음이나 모음 한 글자를 입력하세요.',
     labels: jamo.labels,
+    inspect: (at, key, x, visit) => jamo.inspect(letterFrames[at][key], x, visit),
     weights: () => letterFrames.map(({ a, b }) => ({ a, b })),
     classify: (x, adjust, at) => jamo.classify(letterFrames, x, adjust, at),
   },
@@ -341,6 +343,7 @@ const tasks = {
     example: 'ㅁ / ㅇ',
     error: 'ㅁ 또는 ㅇ을 입력하세요.',
     labels: ['ㅁ', 'ㅇ'],
+    inspect: (at, key, x, visit) => lab.inspect(frames[at].weights[key === 'a' ? 0 : 1], x, visit),
     weights: () => frames.map(({ weights }) => ({ weights })),
     classify: (x, adjust, at) => lab.classify(frames, x, adjust, at),
   },
@@ -1402,9 +1405,25 @@ async function start() {
   const target = saved ?? initial;
   if (saved || blockMode) await switchTask(target.all, target.syllables, target.mode, target);
   else await train(initial.mode);
-  if (url === location.href) syncAddress(false, blockMode === initial.syllables);
+  if (url !== location.href) return;
+  syncAddress(false, blockMode === initial.syllables);
+  const query = new URL(url).searchParams;
+  if (view && query.has('compare') && query.has('rng')) {
+    let input;
+    try {
+      input = comparisonInput(
+        taskKind(),
+        tasks[taskKind()].labels,
+        query.get('compare'),
+        Number(query.get('rng')),
+      );
+    } catch {
+      return;
+    }
+    launchStudy(input);
+  }
 }
-setupAnalysis();
+const launchStudy = setupAnalysis();
 let navigation = start();
 
 function followAddress() {

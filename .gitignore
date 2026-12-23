@@ -19,3 +19,5 @@ parallax-epoch-*.png
 _site/
 
 node_modules/
+
+parallax-study-*.json

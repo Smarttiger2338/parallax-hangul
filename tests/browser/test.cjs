@@ -60,6 +60,9 @@ async function checkEvaluation(page) {
   await page.click('[data-panel="effects"]');
   await page.fill('#testLabel', '이');
   await page.click('#addTest button');
+  await page.getByRole('button', { name: '이 평가용 공개 제출' }).click();
+  assert.ok(await page.isDisabled('#publicDraft'));
+  await page.click('#publicTest .dismiss');
   const edit = page.getByRole('button', { name: '이 평가 정답 수정' });
   await edit.waitFor();
   assert.ok(await edit.isEnabled());
@@ -166,6 +169,90 @@ async function checkLoading(page, origin) {
   assert.equal(await page.locator('#modelProgress').getAttribute('value'), '100');
 }
 
+async function checkStudy(page, origin) {
+  const fit = async () =>
+    assert.ok(
+      await page.locator('#analysis').evaluate(el => el.scrollWidth <= el.clientWidth + 1),
+      '분석창 가로 넘침',
+    );
+  const panel = id => page.click('[data-study="' + id + '"]');
+  await page.goto(origin + '/?compare=가각갈갇갓같&rng=42&epoch=17#syllables');
+  await page.locator('#raceStatus').filter({ hasText: '학습 완료' }).waitFor();
+  assert.match(await page.textContent('#raceTitle'), /17회차/);
+  async function replay(type) {
+    const [file] = await Promise.all([page.waitForEvent('download'), page.click('#saveStudy')]);
+    assert.equal(file.suggestedFilename(), 'parallax-study-block-' + type + '.json');
+    const data = JSON.parse(fs.readFileSync(await file.path(), 'utf8'));
+    assert.equal(data.scores.length, 36);
+    if (type === 'race') {
+      await page.fill('#raceSeed', '18');
+      await page.click('#raceForm button');
+      await page.locator('#raceTitle').filter({ hasText: '시드 18' }).waitFor();
+    }
+    await page.setInputFiles('#studyFile', await file.path());
+    await page.locator('#replayNote').filter({ hasText: '36회 결과 일치' }).waitFor();
+    assert.match(await page.textContent('#replayDelta'), /내 실험/);
+    await fit();
+    await page.click('#forgetReplay');
+  }
+  await replay('race');
+  assert.match(await page.textContent('#raceTitle'), /시드 18/);
+  await panel('units');
+  await page.selectOption('#unitLayer', '1');
+  await page.locator('#unitSlider').press('Home');
+  assert.match(await page.textContent('#unitNumber'), /뉴런 1번/);
+  await page.locator('#analysisEpoch').press('End');
+  assert.match(await page.textContent('#unitScores'), /활성값/);
+  await fit();
+  await panel('field');
+  await page.locator('#fieldCount').filter({ hasText: '공개 평가 0장' }).waitFor();
+  await fit();
+  assert.match(await page.textContent('#seriResults'), /2.50%/);
+  await page.selectOption('#seriGroup', 'closed');
+  assert.match(await page.textContent('#seriResults'), /35,418/);
+  await page.click('#fieldStart');
+  for (const id of ['pairTrain', 'pairTest']) {
+    const pad = page.locator('#' + id);
+    await pad.scrollIntoViewIfNeeded();
+    const box = await pad.boundingBox();
+    const move = (x, y) => page.mouse.move(box.x + box.width * x, box.y + box.height * y, { steps: 5 });
+    await move(0.15, 0.2);
+    await page.mouse.down();
+    await move(0.55, 0.2);
+    await move(id === 'pairTrain' ? 0.48 : 0.56, 0.8);
+    await page.mouse.up();
+    await move(0.72, 0.12);
+    await page.mouse.down();
+    await move(0.72, 0.88);
+    await page.mouse.up();
+    await move(0.72, 0.48);
+    await page.mouse.down();
+    await move(0.87, 0.48);
+    await page.mouse.up();
+  }
+  await page.fill('#pairLabel', '가');
+  await page.getByRole('button', { name: '학습 전후 비교' }).click();
+  await page.locator('#pairTitle').filter({ hasText: '정답 가' }).waitFor();
+  await page.click('#pairSubmit');
+  assert.ok(await page.isDisabled('#publicDraft'));
+  await page.check('#testConsent');
+  assert.ok(await page.isEnabled('#publicDraft'));
+  await page.click('#publicTest .dismiss');
+  await replay('pair');
+  await page.click('#pairClear');
+  assert.ok(await page.isHidden('#pairOutput'));
+  await page.click('#analysis .dismiss');
+  for (const hash of ['vol', 'binary']) {
+    await page.goto(origin + '/?epoch=21&id=13#' + hash);
+    await page.click('#openAnalysis');
+    await page.click('[data-panel=study]');
+    await panel('units');
+    await page.locator('#unitScores').filter({ hasText: '활성값' }).waitFor();
+    assert.equal(await page.locator('#unitSlider').getAttribute('max'), hash === 'vol' ? '48' : '18');
+    await page.click('#analysis .dismiss');
+  }
+}
+
 async function run() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'parallax-browser-'));
   let browser;
@@ -258,6 +345,9 @@ async function run() {
     await page.locator('#models strong').first().filter({ hasText: '>99.9%' }).waitFor();
     await page.click('#openAnalysis');
     await page.locator('#answerA').filter({ hasText: '>99.9%' }).waitFor();
+    await page.click('#analysis .dismiss');
+    await page.setViewportSize({ width: 320, height: 650 });
+    await checkStudy(page, origin);
     assert.deepEqual(errors, []);
     console.log(
       'Chrome에서 두 탭 정답 동기화, 최근 글씨 유지, 3D 저장, 평가 편집, 모바일 위치, 상세 CSV와 히트맵 확인',

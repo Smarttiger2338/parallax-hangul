@@ -4,6 +4,12 @@ function setupAnalysis() {
   const names = ['둘 다 정답', 'A만 정답', 'B만 정답', '서로 다른 오답', '같은 오답'];
   let panel, at, selected, source, sourceName, ids, pairs, timer;
 
+  let study;
+  function launchStudy(input) {
+    $('openAnalysis').click();
+    show('study');
+    study.launch(input);
+  }
   function sample(i) {
     if (!isMulticlass) return lab.probe(i);
     return blockMode ? blocks.image(i) : view.images[i];
@@ -567,6 +573,14 @@ function setupAnalysis() {
           edit,
           button,
         );
+        if (!excluded && !count && !waiting) {
+          const share = document.createElement('button');
+          share.textContent = '공개';
+          share.setAttribute('aria-label', label + ' 평가용 공개 제출');
+          const entry = tests[i];
+          share.onclick = () => openPublicTest(taskKind(), entry);
+          item.append(share);
+        }
         list.append(item);
       }
       $('moreTests').hidden = !end;
@@ -672,6 +686,10 @@ function setupAnalysis() {
     if (panel === 'mistakes') mistakes();
     if (panel === 'heat') heat();
     if (panel === 'effects') effects();
+    if (panel === 'study') {
+      study ??= createStudy();
+      study.render(at, source, sourceName);
+    }
   }
   function show(next) {
     panel = next;
@@ -692,6 +710,7 @@ function setupAnalysis() {
     } else update();
   };
   modal.onclose = () => {
+    study?.close();
     clearTimeout(timer);
     evaluation = null;
     storedTests = undefined;
@@ -714,4 +733,5 @@ function setupAnalysis() {
     show(writing ? (ink ? 'heat' : 'effects') : isMulticlass ? 'mistakes' : 'heat');
     dialog('analysis');
   };
+  return launchStudy;
 }

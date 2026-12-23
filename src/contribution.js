@@ -4,9 +4,21 @@ const contribution = (() => {
   const modes = { block: '완성형', jamo: '자모', binary: 'ㅁ · ㅇ' };
   const consent = '이 손글씨 한 장과 정답을 공개하고 PARALLAX 공동 학습에 사용하는 데 동의합니다.';
 
-  function draft(kind, { label, data }) {
-    const title = '[PARALLAX] ' + modes[kind] + ' · ' + label;
-    const body = consent + '\n\n```\nparallax-v1 ' + kind + ' ' + label + ' ' + data + '\n```';
+  const evaluationConsent =
+    '제가 직접 쓴 글씨 한 장과 정답을 공개하고 PARALLAX의 인식률 평가에 사용하는 데 동의합니다.';
+
+  function draft(kind, { label, data }, evaluation = false) {
+    const title = '[PARALLAX] ' + (evaluation ? '평가 · ' : '') + modes[kind] + ' · ' + label;
+    const body =
+      (evaluation ? evaluationConsent : consent) +
+      '\n\n```\nparallax-v1 ' +
+      (evaluation ? 'test ' : '') +
+      kind +
+      ' ' +
+      label +
+      ' ' +
+      data +
+      '\n```';
     return { title, body, url: repo + '/issues/new?' + new URLSearchParams({ title, body }) };
   }
 
@@ -23,12 +35,12 @@ const contribution = (() => {
     )
       return;
     const body = issue.body.trim().replaceAll('\r\n', '\n');
-    const match = /^parallax-v1 (block|jamo|binary) ([가-힣ㄱ-ㅣ]) ([A-Za-z0-9+/=]+)$/m.exec(body);
+    const match = /^parallax-v1 (test )?(block|jamo|binary) ([가-힣ㄱ-ㅣ]) ([A-Za-z0-9+/=]+)$/m.exec(body);
     if (!match) return;
-    const [, kind, label, data] = match,
-      expected = draft(kind, { label, data });
+    const [, test, kind, label, data] = match,
+      expected = draft(kind, { label, data }, !!test);
     if (issue.title !== expected.title || body !== expected.body) return;
-    return { kind, label, data, number: issue.number, author: issue.user.id };
+    return { kind, label, data, evaluation: !!test, number: issue.number, author: issue.user.id };
   }
 
   function validShape(kind, x) {

@@ -314,12 +314,16 @@ function createJamo(raster) {
     };
   }
 
-  function forward({ w, v, bias, out }, { pos, val }, h, y, adapt) {
+  function forward({ w, v, bias, out }, { pos, val }, h, y, adapt, inspect) {
     h.set(bias);
     for (let i = 0; i < pos.length; i++) {
       const o = pos[i],
         a = val[i];
       for (let j = 0; j < H; j++) h[j] += w[o + j] * a;
+    }
+    if (inspect) {
+      for (let j = 0; j < H; j++) h[j] = Math.max(0, h[j]);
+      inspect(0, h);
     }
     y.set(out);
     for (let j = 0; j < H; j++) {
@@ -398,13 +402,17 @@ function createJamo(raster) {
     }
   }
 
-  function predict(m, x, adapt) {
+  function predict(m, x, adapt, inspect) {
     const y = new Float32Array(K);
-    forward(m, x, new Float32Array(H), y, adapt);
+    forward(m, x, new Float32Array(H), y, adapt, inspect);
     const ranked = Array.from(y, (score, i) => ({ label: labels[i], score })).sort(
       (a, b) => b.score - a.score,
     );
     return { ...ranked[0], ranked };
+  }
+
+  function inspect(model, image, visit) {
+    return predict(model, pack(image), null, visit);
   }
 
   function classify(frames, pixels, feedback, at) {
@@ -426,6 +434,7 @@ function createJamo(raster) {
     outline,
     samples,
     predict,
+    inspect,
     validation,
     pixels,
     runAtlas,

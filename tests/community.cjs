@@ -294,3 +294,26 @@ checkBackoff().catch(error => {
   console.error(error);
   process.exitCode = 1;
 });
+
+// 평가 제출은 학습 가중치에 영향을 주지 않고 중복, 철회, 다른 정답을 구별한다.
+const xTest = samples[2][1];
+const dataTest = createFeedback('binary', labels.binary).encode(xTest);
+const evaluationIssue = { ...issues[2], ...draft('binary', { data: dataTest, label: 'ㅁ' }, true) };
+assert.equal(parse(evaluationIssue).evaluation, true);
+const testPool = rows => build(rows, path.join(dir, 'benchmark')).modes.binary;
+const result = testPool([evaluationIssue, { ...evaluationIssue, number: 44 }]);
+assert.equal(result.count, 0);
+assert.equal(result.evaluation.count, 1);
+assert.equal(result.evaluation.authors, 1);
+assert.equal(result.evaluation.rounds.length, 36);
+assert.equal(result.evaluation.rounds[35].a, 1);
+assert.ok(!JSON.stringify(result).includes(dataTest));
+assert.equal(testPool([evaluationIssue, issues[2]]).evaluation.count, 0);
+assert.equal(testPool([{ ...evaluationIssue, state: 'closed' }]).evaluation.count, 0);
+assert.equal(
+  testPool([
+    evaluationIssue,
+    { ...evaluationIssue, ...draft('binary', { data: dataTest, label: 'ㅇ' }, true) },
+  ]).evaluation.count,
+  0,
+);
