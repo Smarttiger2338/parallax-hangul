@@ -94,7 +94,69 @@ function validTraining(kind, rows) {
           t.target.every((value, i) => value <= t.score[i])
         );
       });
-    })
+    }) &&
+    verifySamples(kind, rows)
+  );
+}
+
+// 회차별로 검증 표본을 다시 판정해 저장한 점수와 가중치가 서로 맞는지 확인한다.
+function verifySamples(kind, rows) {
+  if (kind === 'binary') {
+    const model = createLab();
+    return rows.every((f, j) => {
+      const i = [0, 556, 1024][j % 3];
+      const [row] = model.classify(rows, model.probe(i), null, j);
+      return Math.abs(row.a - f.a[i]) < 1e-10 && Math.abs(row.b - f.b[i]) < 1e-10;
+    });
+  }
+  const model = createJamo(rasterInk);
+  const sample = model.validation(1);
+  return rows.every((f, j) => {
+    const i = (j * 7) % sample.length;
+    const [row] = model.classify(rows, model.pixels(sample[i]), null, j);
+    return ['a', 'b'].every(k => {
+      const test = f.test[k],
+        pred = row[k];
+      const target = pred.ranked.find(r => r.label === model.labels[i]);
+      return (
+        model.labels[test.winner[i]] === pred.label &&
+        Math.abs(test.score[i] - pred.score) < 1e-6 &&
+        Math.abs(test.target[i] - target.score) < 1e-6
+      );
+    });
+  });
+}
+
+// 저장 후 추가하는 화면용 좌표와 불일치 목록은 체크섬에서 제외한다.
+function trainingChecksum(kind, key, rows) {
+  let sum = 2166136261;
+  function add(array) {
+    const bytes = new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
+    for (let i = 0; i < bytes.length; i++) sum = Math.imul(sum ^ bytes[i], 16777619);
+  }
+  add(new TextEncoder().encode(kind + '/' + key));
+  for (const f of rows) {
+    if (kind === 'binary') {
+      add(f.a);
+      add(f.b);
+      for (let i = 0; i < 2; i++) {
+        add(f.weights[i].w);
+        add(f.weights[i].v);
+      }
+    } else {
+      for (const k of ['a', 'b']) {
+        const m = f[k],
+          t = f.test[k];
+        [m.w, m.v, m.bias, m.out, t.winner, t.score, t.target].forEach(add);
+      }
+    }
+  }
+  return sum >>> 0;
+}
+
+function validCache(kind, { key, rows, checksum }) {
+  return (
+    Number.isInteger(checksum) && validTraining(kind, rows) && checksum === trainingChecksum(kind, key, rows)
   );
 }
 
@@ -121,7 +183,7 @@ function trainingStore(kind, value, invalidKey) {
           const request = value ? store.put(value, kind) : store.get(kind);
           request.onsuccess = () => {
             const saved = request.result;
-            if (invalidKey && saved?.key === invalidKey && !validTraining(kind, saved.rows)) {
+            if (invalidKey && saved?.key === invalidKey && !validCache(kind, saved)) {
               store.delete(kind);
               finish();
             } else finish(saved);
@@ -144,13 +206,17 @@ async function trainedFrames(kind, config, compute) {
   const key = trainingKey(config, kind);
   const memory = trainedModes.get(kind);
   if (memory?.key === key) {
-    if (validTraining(kind, memory.rows)) return memory.rows;
+    if (validCache(kind, memory)) return memory.rows;
     trainedModes.delete(kind);
   }
   const saved = await trainingStore(kind, null, key);
-  const hit = saved?.key === key;
-  const rows = hit ? saved.rows : await compute();
-  trainedModes.set(kind, { key, rows });
-  if (!hit) void trainingStore(kind, { key, rows });
+  if (saved?.key === key) {
+    trainedModes.set(kind, saved);
+    return saved.rows;
+  }
+  const rows = await compute();
+  const entry = { key, rows, checksum: trainingChecksum(kind, key, rows) };
+  trainedModes.set(kind, entry);
+  void trainingStore(kind, entry);
   return rows;
 }

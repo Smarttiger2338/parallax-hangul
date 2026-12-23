@@ -57,10 +57,14 @@ function rasterInk(strokes, radius = 1.15, side = 20) {
   return pixels;
 }
 
-function createPad(canvas, onInput, onStart) {
+function createPad(canvas, onInput, onStart, answerFor) {
   const ctx = canvas.getContext('2d');
+  const drafts = [];
+  const recent = document.getElementById('openDrafts');
+  const gallery = document.getElementById('drafts');
+  const list = document.getElementById('draftList');
+  const blank = document.getElementById('newDraft');
   let strokes = [],
-    draft = null,
     showingOriginal = false;
   const restore = document.getElementById('restoreDraft');
   const undo = document.getElementById('undo'),
@@ -78,24 +82,29 @@ function createPad(canvas, onInput, onStart) {
     pending = false;
     undo.disabled = erase.disabled = (!example && !strokes.length) || pointer !== null;
     undo.querySelector('span').textContent = example ? '내 글씨로' : '한 획 취소';
-    restore.hidden = !!example || !draft;
+    recent.disabled = pointer !== null || (!drafts.length && !strokes.length);
+    restore.hidden = !!example || !drafts.length;
     restore.disabled = pointer !== null;
-    restore.textContent = showingOriginal ? '새 글씨로' : '내 글씨로';
+    restore.textContent = drafts.length > 1 ? '직전 글씨' : showingOriginal ? '새 글씨로' : '내 글씨로';
     const visible = example?.paths || strokes;
     document.getElementById('prompt').hidden = !!visible.length;
     ctx.clearRect(0, 0, 720, 720);
-    ctx.lineWidth = 33;
+    paintStrokes(ctx, visible, 720);
+    onInput(visible, example?.label, restoring);
+  }
+
+  function paintStrokes(ctx, visible, size) {
+    ctx.lineWidth = (33 * size) / 720;
     ctx.lineCap = ctx.lineJoin = 'round';
     ctx.strokeStyle = '#e4fff9';
     ctx.shadowColor = '#62f6dd60';
-    ctx.shadowBlur = 13;
+    ctx.shadowBlur = (13 * size) / 720;
     for (const stroke of visible) {
       ctx.beginPath();
-      ctx.moveTo(stroke[0][0] * 720, stroke[0][1] * 720);
-      for (const [x, y] of stroke) ctx.lineTo(x * 720, y * 720);
+      ctx.moveTo(stroke[0][0] * size, stroke[0][1] * size);
+      for (const [x, y] of stroke) ctx.lineTo(x * size, y * size);
       ctx.stroke();
     }
-    onInput(visible, example?.label, restoring);
   }
 
   function add(ev) {
@@ -112,27 +121,66 @@ function createPad(canvas, onInput, onStart) {
       requestAnimationFrame(() => refresh());
     }
   }
-  // 예시는 보기용이다. 새 획을 시작하면 이전 글씨를 이 탭의 메모리에만 남긴다.
-  function startBlank() {
-    if (example && strokes.length) {
-      draft = strokes;
-      showingOriginal = false;
+  // 배열을 복사하지 않아야 글씨에 연결된 모드별 정답도 따라온다.
+  function switchDraft(next) {
+    if (next !== strokes) {
+      const i = drafts.indexOf(next);
+      if (i >= 0) drafts.splice(i, 1);
+      if (strokes.length) drafts.unshift(strokes);
+      strokes = next;
     }
     example = null;
-    strokes = [];
+    showingOriginal = false;
+  }
+  function resume(next) {
+    onStart();
+    switchDraft(next);
+    refresh();
   }
   restore.onclick = () => {
-    if (!draft || pointer !== null || example) return;
+    if (!drafts.length || pointer !== null || example) return;
+    const original = !showingOriginal;
     onStart();
-    [strokes, draft] = [draft, strokes.length ? strokes : null];
-    showingOriginal = !showingOriginal;
+    switchDraft(drafts[0]);
+    showingOriginal = original;
     refresh();
+  };
+  recent.onclick = () => {
+    if (pointer !== null) return;
+    onStart();
+    const all = strokes.length ? [strokes, ...drafts] : drafts;
+    list.replaceChildren();
+    all.forEach((item, index) => {
+      const button = document.createElement('button');
+      const preview = document.createElement('canvas');
+      preview.width = preview.height = 144;
+      preview.setAttribute('aria-hidden', 'true');
+      paintStrokes(preview.getContext('2d'), item, 144);
+      const text = document.createElement('span');
+      text.textContent = answerFor(item) || item.length + '획';
+      button.setAttribute('aria-label', index + 1 + '번째 글씨 · ' + text.textContent);
+      if (item === strokes) button.setAttribute('aria-current', 'true');
+      button.append(preview, text);
+      button.onclick = () => {
+        gallery.close();
+        resume(item);
+      };
+      list.append(button);
+    });
+    blank.disabled = !strokes.length;
+    gallery.showModal();
+  };
+  gallery.onclose = () => list.replaceChildren();
+  blank.onclick = () => {
+    gallery.close();
+    resume([]);
   };
   canvas.onpointerdown = ev => {
     if (pointer !== null || ev.button !== 0) return;
     ev.preventDefault();
     canvas.focus({ preventScroll: true });
-    if (example) startBlank();
+    if (example) switchDraft([]);
+    if (!strokes.length && drafts.length >= 8) drafts.pop();
     pointer = ev.pointerId;
     canvas.setPointerCapture(pointer);
     onStart();
@@ -161,7 +209,8 @@ function createPad(canvas, onInput, onStart) {
   };
   erase.onclick = () => {
     onStart();
-    startBlank();
+    if (example) switchDraft([]);
+    else strokes = [];
     refresh();
   };
   return (paths, label, restoring = false) => {

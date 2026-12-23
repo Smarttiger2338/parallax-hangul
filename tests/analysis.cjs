@@ -27,6 +27,9 @@ async function checkCache(binary) {
   assert.ok(!validTraining('jamo', binary));
   assert.ok(!validTraining('binary', binary.slice(1)));
   const invalid = structuredClone(binary);
+  invalid[16].a[556] = 1;
+  assert.ok(!validTraining('binary', invalid));
+  invalid[16].a[556] = binary[16].a[556];
   invalid[0].weights[0].w[0] = NaN;
   assert.ok(!validTraining('binary', invalid));
   invalid[0].weights[0].w[0] = 0;
@@ -47,6 +50,14 @@ async function checkCache(binary) {
     return compute();
   });
   assert.equal(count, 3);
+  // 재계산 대상이 아닌 표본의 정상 범위 안 변경도 체크섬으로 찾는다.
+  const score = binary[9].b[341];
+  binary[9].b[341] = 1 - score;
+  await trainedFrames('binary', custom, () => {
+    binary[9].b[341] = score;
+    return compute();
+  });
+  assert.equal(count, 4);
 }
 
 function checkPredictions(kind, labels, classify, image, other, test) {
@@ -158,6 +169,10 @@ async function main() {
   const rows = [];
   jamo.runAtlas({}, f => rows.push(f));
   assert.ok(validTraining('jamo', rows));
+  const original = rows[0].test.b.winner[0];
+  rows[0].test.b.winner[0] = (original + 1) % 51;
+  assert.ok(!validTraining('jamo', rows));
+  rows[0].test.b.winner[0] = original;
   const winner = rows[4].test.b.winner;
   const first = winner[0];
   winner[0] = 51;

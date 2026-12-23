@@ -72,16 +72,56 @@ async function checkEvaluation(page) {
   assert.equal(await page.inputValue('#truth'), '');
 }
 
+async function checkCorrection(page) {
+  await stroke(page, [0.35, 0.2], [0.35, 0.68]);
+  await page.fill('#truth', '이');
+  await page.click('#teachNow');
+  await page.click('#manageLessons');
+  await page.getByRole('button', { name: '이 학습 정답 수정' }).click();
+  await page.fill('#editLabel', '기');
+  await page.click('#editTestForm button[type=submit]');
+  await page.click('#lessons .dismiss');
+  assert.equal(await page.inputValue('#truth'), '기');
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await other.click('#manageLessons');
+  await other.getByRole('button', { name: '기 학습 정답 수정' }).click();
+  await other.fill('#editLabel', '가');
+  await other.click('#editTestForm button[type=submit]');
+  await page.waitForFunction(() => document.getElementById('truth').value === '가');
+  await other.close();
+  await page.click('#openDrafts');
+  await page.click('#newDraft');
+}
+
 async function checkMobile(page) {
   await page.setViewportSize({ width: 320, height: 640 });
   await stroke(page, [0.22, 0.27], [0.72, 0.27]);
   await page.click('#pick');
   await page.locator('#blockChoices').getByRole('button', { name: '한', exact: true }).click();
+  const geometry = () =>
+    page.locator('#ink').evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return [r.left + scrollX, r.top + scrollY, r.width, r.height];
+    });
+  const before = await geometry();
   await stroke(page, [0.67, 0.22], [0.67, 0.7]);
   await page.locator('#restoreDraft').waitFor();
+  assert.deepEqual(await geometry(), before);
+  await page.fill('#truth', '나');
+  await page.click('#openDrafts');
+  assert.ok((await page.locator('#draftList canvas').count()) >= 3);
+  await page.locator('#draftList button').filter({ hasText: '가' }).click();
+  assert.equal(await page.inputValue('#truth'), '가');
+  await page.click('#openDrafts');
+  await page.locator('#draftList button').filter({ hasText: '나' }).click();
+  assert.equal(await page.inputValue('#truth'), '나');
   for (const button of await page.locator('.penTools button').all()) {
     const rect = await button.boundingBox();
     assert.ok(rect && rect.x >= 0 && rect.x + rect.width <= 320);
+    assert.ok(
+      await button.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight),
+    );
   }
   await page.click('#map');
   await page.click('#mapIn');
@@ -100,13 +140,14 @@ async function run() {
     buildSite(dir);
     build([], path.join(dir, 'community'));
     browser = await chromium.launch({ channel: 'chrome' });
-    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await context.newPage();
     page.setDefaultTimeout(15000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     // 테스트용 배포 파일만 읽는다. 외부 연결과 기존 브라우저 기록은 사용하지 않는다.
     const origin = 'http://127.0.0.1';
-    await page.route('**/*', route => {
+    await page.context().route('**/*', route => {
       const url = new URL(route.request().url());
       if (url.origin !== origin) return route.abort();
       const file = path.join(dir, url.pathname === '/' ? 'index.html' : url.pathname);
@@ -116,9 +157,27 @@ async function run() {
     await page.locator('main:not([inert])').waitFor();
     await checkDrawing(page);
     await checkEvaluation(page);
+    await checkCorrection(page);
     await checkMobile(page);
+    await page.click('#write');
+    for (const label of '가나다라마바사아자') {
+      await page.click('#openDrafts');
+      await page.click('#newDraft');
+      await stroke(page, [0.3, 0.25], [0.7, 0.65]);
+      await page.fill('#truth', label);
+    }
+    await page.click('#openDrafts');
+    assert.deepEqual(await page.locator('#draftList span').allTextContents(), Array.from('자아사바마라다나'));
+    await page.click('#drafts .dismiss');
+    await page.goto(origin + '/?epoch=21&id=778#binary');
+    await page.locator('#twoLetters[aria-pressed=true]').waitFor();
+    await page.locator('#models strong').first().filter({ hasText: '>99.9%' }).waitFor();
+    await page.click('#openAnalysis');
+    await page.locator('#answerA').filter({ hasText: '>99.9%' }).waitFor();
     assert.deepEqual(errors, []);
-    console.log('Chrome에서 획 수정, 임시 정답, 3D 저장, 평가 편집과 모바일 단면 확인');
+    console.log(
+      'Chrome에서 두 탭 정답 동기화, 최근 8개 글씨, 3D 저장, 평가 편집, 모바일 위치와 점수 표시 확인',
+    );
   } finally {
     await browser?.close();
     fs.rmSync(dir, { recursive: true, force: true });

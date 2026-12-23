@@ -81,7 +81,15 @@ console.log('Passed trace geometry, 72 prediction points, labels and binary conf
 {
   const vm = require('node:vm'),
     fs = require('node:fs');
-  const nodes = { undo: { querySelector: () => ({}) }, erase: {}, restoreDraft: {}, prompt: {} };
+  const nodes = {
+    undo: { querySelector: () => ({}) },
+    erase: {},
+    restoreDraft: {},
+    prompt: {},
+    openDrafts: {},
+    drafts: {},
+    newDraft: {},
+  };
   const createPad = vm.runInNewContext(fs.readFileSync('src/ink.js', 'utf8') + '\ncreatePad;', {
     document: { getElementById: id => nodes[id] },
     requestAnimationFrame: fn => fn(),

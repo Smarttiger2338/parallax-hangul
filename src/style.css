@@ -740,7 +740,8 @@ dialog select {
   position: absolute;
   inset: 91px 14px 17px;
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) 40px;
   justify-items: center;
   gap: 14px;
   container-type: size;
@@ -2400,16 +2401,52 @@ dialog .fine {
   #touchMode[aria-pressed='true'] {
     background: #143b3b;
   }
-  .penTools:has(#restoreDraft:not([hidden])) {
-    gap: 3px;
-    max-width: 100%;
+}
+.penTools {
+  max-width: 100%;
+}
+#draftList {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+#draftList button {
+  flex-direction: column;
+  background: #09121c;
+  border: 1px solid #334958;
+  padding: 6px 2px;
+}
+#draftList button:hover,
+#draftList [aria-current] {
+  border-color: var(--a);
+  color: var(--a);
+}
+#draftList canvas {
+  width: 85%;
+}
+#draftList span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@container (max-width: 570px) {
+  .penTools {
+    gap: 4px;
+    width: 100%;
+    justify-content: center;
   }
-  .penTools:has(#restoreDraft:not([hidden])) button {
-    font-size: 11px;
-    padding-inline: 4px;
+  .penTools button {
+    min-width: 0;
+    max-width: 86px;
+    flex: 1 1 0;
+    line-height: 1.15;
+    height: 40px;
     word-break: keep-all;
+    white-space: normal;
+    padding: 0 2px;
+    font-size: 12px;
   }
-  .penTools:has(#restoreDraft:not([hidden])) svg {
+  .penTools svg {
     display: none;
   }
 }

@@ -267,8 +267,8 @@ function createJamo(raster) {
   }
 
   // 검증 표본 번호 = 필체 번호 × 자모 수 + 자모 번호
-  function validation() {
-    return samples(40, 839134);
+  function validation(perClass = 40) {
+    return samples(perClass, 839134);
   }
 
   function pixels(x) {

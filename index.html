@@ -181,6 +181,7 @@
             </div>
             <div class="penTools">
               <button id="pick" class="border">자모 예시</button>
+              <button id="openDrafts" class="border" aria-haspopup="dialog" disabled>최근 글씨</button>
               <button id="restoreDraft" class="border" hidden>내 글씨로</button>
               <button id="undo" class="border" disabled>
                 <svg><use href="#reset" /></svg>
@@ -651,6 +652,17 @@
         <button class="action" type="submit">선택한 내용으로 합치기</button>
       </form>
     </dialog>
+    <dialog id="drafts" aria-labelledby="draftTitle">
+      <div class="row">
+        <h2 id="draftTitle">최근 글씨</h2>
+        <button class="dismiss" aria-label="닫기">
+          <svg><use href="#close" /></svg>
+        </button>
+      </div>
+      <p>글씨를 골라 이어 쓰세요. 이 탭에서 최근 8개까지 보관하며 새로고침하면 사라집니다.</p>
+      <div id="draftList"></div>
+      <button id="newDraft" class="action">현재 글씨를 남기고 새로 쓰기</button>
+    </dialog>
     <dialog id="blockExamples">
       <div class="row">
         <h2>완성형 예시</h2>
@@ -660,7 +672,7 @@
       </div>
       <p>
         가부터 힣까지 한 글자를 입력하거나 아래 예시를 고르세요. 예시 위에 쓰면 새 글씨가 시작됩니다. 이전
-        글씨는 ‘내 글씨로’에서 다시 볼 수 있습니다.
+        글씨는 ‘최근 글씨’에서 고를 수 있습니다.
       </p>
       <form id="exampleForm">
         <input id="exampleText" aria-label="예시 글자" placeholder="한" required autocomplete="off" />
@@ -675,7 +687,7 @@
           <svg><use href="#close" /></svg>
         </button>
       </div>
-      <p>예시 위에 쓰면 새 글씨가 시작됩니다. ‘내 글씨로’를 누르면 쓰던 글씨로 돌아갑니다.</p>
+      <p>예시 위에 쓰면 새 글씨가 시작됩니다. ‘최근 글씨’에서 쓰던 글씨를 고를 수 있습니다.</p>
       <div id="groups"></div>
     </dialog>
     <dialog id="info">
@@ -726,6 +738,10 @@
       </details>
       <details>
         <summary>손글씨로 비교하기</summary>
+        <p>
+          <b>최근 글씨</b>에서 최대 8개까지 다시 열 수 있습니다. 지금 쓴 글씨를 남기고 다른 글자를 쓰려면
+          <b>현재 글씨를 남기고 새로 쓰기</b>를 누르세요. 새로고침하면 임시 목록은 사라집니다.
+        </p>
         <p>
           <b>직접 그리기</b>에서는 Ctrl+Z 또는 ⌘+Z로 마지막 획을 취소할 수 있습니다. 한 글자를 쓰고
           <b>3D로 보기</b>를 누르세요. 민트색 선은 A, 주황색 선은 B의 1위 점수를 보여 줍니다. 보라색 테두리는

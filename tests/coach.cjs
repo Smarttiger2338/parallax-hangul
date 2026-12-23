@@ -10,7 +10,7 @@ const x = new Float64Array(400);
 x[12] = 1;
 const key = 'parallax.personal.v1.binary';
 
-function open(raw) {
+function open(raw, failures = 0) {
   const nodes = new Map([...html.matchAll(/\sid="([^"]+)"/g)].map(([, id]) => [id, {}]));
   const get = id => nodes.get(id);
   const data = new Map(raw === undefined ? [] : [[key, raw]]);
@@ -57,6 +57,7 @@ function open(raw) {
     async restoreFeedback(kind, task, entries, progress, signal) {
       await new Promise(setImmediate);
       signal.throwIfAborted();
+      if (failures-- > 0) throw Error('일시적인 계산 실패');
       const adapter = createFeedback(kind, task.labels, task.classify);
       adapter.restore(entries);
       return adapter;
@@ -103,10 +104,17 @@ function open(raw) {
     }
     return [{ a: 0.5, b: 0.5 }];
   }
-  const redraw = () => coach.classify('binary', x);
+  const strokes = [
+    [
+      [0.1, 0.2],
+      [0.5, 0.6],
+    ],
+  ];
+  const redraw = () => coach.classify('binary', x, '', strokes);
   const coach = createCoach({ tasks: { binary: { labels, classify } }, redraw });
   const teach = () => {
     get('truth').value = 'ㅁ';
+    get('truth').oninput();
     get('teachForm').onsubmit({ preventDefault() {} });
   };
   redraw();
@@ -154,6 +162,7 @@ for (const raw of ['{', 'null', '""', '[{"label":"ㄹ"}]', '']) {
   get('applyFeedback').checked = false;
   get('applyFeedback').onchange();
   get('truth').value = 'ㅇ';
+  get('truth').oninput();
   coach.invalidate();
   redraw();
   assert.equal(get('applyFeedback').checked, false);
@@ -383,7 +392,26 @@ async function checkRestore() {
     pixels[i] = 1;
     return { data: adapter.encode(pixels), label: labels[i % 2] };
   });
-  data.set(key, JSON.stringify(records));
+  const raw = JSON.stringify(records);
+  const failed = open(raw, 1);
+  await new Promise(setImmediate);
+  failed.get('manageLessons').onclick();
+  assert.equal(failed.get('retrySave').hidden, false);
+  assert.equal(failed.get('recoverLessons').hidden, true);
+  assert.equal(failed.get('teachNow').disabled, true);
+  assert.equal(failed.get('backup').disabled, false);
+  assert.doesNotMatch(failed.get('storageWarning').textContent, /손상/);
+  assert.equal(failed.data.get(key), raw);
+  failed.get('backup').onclick();
+  assert.deepEqual(JSON.parse(await failed.downloads[0].text()).entries, records);
+  failed.get('retrySave').onclick();
+  await new Promise(setImmediate);
+  assert.equal(failed.coach.count, 12);
+  assert.equal(failed.get('retrySave').hidden, true);
+  assert.equal(failed.get('teachNow').disabled, false);
+  assert.equal(failed.data.get(key), raw);
+
+  data.set(key, raw);
   events.storage({ key });
   assert.equal(coach.restoring, true);
   assert.equal(redraw(), null);
@@ -398,3 +426,23 @@ checkRestore().catch(error => {
   console.error(error);
   process.exitCode = 1;
 });
+
+{
+  const { teach, get, data, events } = open();
+  teach();
+  get('manageLessons').onclick();
+  get('lessonList').children[0].children[2].onclick();
+  get('editLabel').value = 'ㅇ';
+  get('editTestForm').onsubmit(submit);
+  assert.equal(get('truth').value, 'ㅇ');
+  get('teachForm').onsubmit(submit);
+  assert.equal(JSON.parse(data.get(key))[0].label, 'ㅇ');
+  data.set(key, JSON.stringify([{ ...sample, label: 'ㅁ' }]));
+  events.storage({ key });
+  assert.equal(get('truth').value, 'ㅁ');
+  get('truth').value = '';
+  get('truth').oninput();
+  data.set(key, JSON.stringify([sample]));
+  events.storage({ key });
+  assert.equal(get('truth').value, '');
+}

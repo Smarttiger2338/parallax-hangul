@@ -209,6 +209,19 @@ async function checkLocal() {
   assert.equal(attempts, 2);
   assert.equal(api.snapshot('jamo').local, false);
   assert.equal(api.snapshot('jamo').revision, empty.modes.jamo.revision);
+  available = false;
+  await get('syncCommunity').onclick();
+  assert.equal(api.snapshot('jamo').local, true);
+  assert.equal(api.snapshot('jamo').error, false);
+  assert.match(get('communityStatus').textContent, /이전 자료/);
+  events.online();
+  refresh();
+  api.select('binary');
+  assert.equal(attempts, 3);
+  available = true;
+  await get('syncCommunity').onclick();
+  assert.equal(api.snapshot('binary').local, false);
+  assert.equal(attempts, 4);
 }
 checkLocal().catch(error => {
   console.error(error);

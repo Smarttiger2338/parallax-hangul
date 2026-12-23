@@ -411,7 +411,7 @@ function setupAnalysis() {
     $('personalWarning').hidden = !issue;
     $('personalWarning').textContent = !issue
       ? ''
-      : (issue === 'corrupt' || issue === 'read' || issue === 'answers'
+      : (issue === 'corrupt' || issue === 'read' || issue === 'answers' || issue === 'restore'
           ? '개인 학습 기록을 모두 읽지 못해 학습한 글씨가 평가에 포함될 수 있습니다.'
           : '이 탭의 개인 학습 기록이 저장된 내용과 다릅니다.') +
         ' 내 학습 기록에서 확인할 때까지 임시 결과로 표시합니다.';
@@ -470,7 +470,7 @@ function setupAnalysis() {
     if (waiting) $('addTest').hidden = true;
     const n = evaluation.n;
     const common = shared
-      ? lessonCount(shared.count)
+      ? lessonCount(shared.count) + (models.local ? ' (이전 로컬 자료)' : '')
       : busy
         ? '확인 중'
         : error

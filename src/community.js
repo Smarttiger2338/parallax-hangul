@@ -3,6 +3,7 @@ function createCommunity({ tasks, custom, changed, history }) {
   const remote = location.protocol === 'https:' || location.protocol === 'http:';
   const loopback = /^(localhost|127(?:\.\d+){3}|\[::1\])$/.test(location.hostname);
   const states = new Map();
+  const missingLocalFile = new Error('Local file missing');
   let localOnly = false,
     current,
     visible = false,
@@ -19,7 +20,10 @@ function createCommunity({ tasks, custom, changed, history }) {
 
   function statusMessage({ busy, error, revision, adapter, progress }) {
     if (!remote) return '공동 학습은 웹사이트에서 이용할 수 있습니다.';
-    if (localOnly) return '로컬에 공동 학습 자료가 없습니다. 자료를 추가한 뒤 새로고침하세요.';
+    if (localOnly)
+      return revision
+        ? '로컬 파일이 없어 이전 자료를 유지합니다. 파일을 복구한 뒤 새로고침하세요.'
+        : '로컬에 공동 학습 자료가 없습니다. 자료를 추가한 뒤 새로고침하세요.';
     if (progress) return '공동 학습 적용 중 ' + progress;
     if (busy) return '최신 학습 결과 확인 중';
     if (error)
@@ -37,7 +41,7 @@ function createCommunity({ tasks, custom, changed, history }) {
     get('communityButton').textContent = '공동 학습  ' + buttonLabel(current) + '  ›';
     get('communityMode').textContent = tasks[kind].name + ' · ' + lessonCount(adapter.count);
     get('syncCommunity').disabled = busy || !remote;
-    get('applyCommunity').disabled = !remote || localOnly;
+    get('applyCommunity').disabled = !remote || (localOnly && !current.revision);
     get('communityStatus').textContent = statusMessage(current);
     if (!progressOnly && get('community').open) {
       const list = get('sharedSamples');
@@ -60,7 +64,7 @@ function createCommunity({ tasks, custom, changed, history }) {
       cache: 'no-store',
       signal: AbortSignal.timeout(20000),
     });
-    if (loopback && res.status === 404 && file.startsWith('index.json?')) return null;
+    if (loopback && res.status === 404) throw missingLocalFile;
     if (!res.ok) throw Error('Unavailable');
     return res.json();
   }
@@ -76,11 +80,6 @@ function createCommunity({ tasks, custom, changed, history }) {
     const { kind } = state;
     try {
       const index = await read('index.json?minute=' + Math.floor(Date.now() / 60000));
-      if (index === null && loopback && ![...states.values()].some(s => s.revision)) {
-        localOnly = true;
-        state.error = false;
-        return;
-      }
       const { revision, count } = index.modes[kind];
       if (
         index.version !== 1 ||
@@ -128,7 +127,16 @@ function createCommunity({ tasks, custom, changed, history }) {
       }
       state.error = false;
       state.failures = 0;
-    } catch {
+    } catch (error) {
+      if (error === missingLocalFile && states.get(kind) === state) {
+        localOnly = true;
+        for (const item of states.values()) {
+          if (item.timer) clearTimeout(item.timer);
+          item.error = item.retryOnline = false;
+          item.failures = item.last = 0;
+        }
+        return;
+      }
       state.error = true;
       state.failures = (state.failures || 0) + 1;
       state.last = Date.now();
@@ -136,7 +144,7 @@ function createCommunity({ tasks, custom, changed, history }) {
       state.progress = '';
       state.controller = null;
       state.busy = false;
-      if (state === current) status();
+      if (localOnly || state === current) status();
       if (states.get(kind) === state) {
         if (state.retryOnline && state.error) {
           state.retryOnline = false;
@@ -144,7 +152,7 @@ function createCommunity({ tasks, custom, changed, history }) {
         } else {
           state.retryOnline = false;
           window.dispatchEvent(new Event('communitysync'));
-          if (state.error && window.navigator?.onLine && !state.busy) {
+          if (!localOnly && state.error && window.navigator?.onLine && !state.busy) {
             const delay = Math.min(60000, 5000 * 2 ** (state.failures - 1));
             state.timer = setTimeout(() => {
               if (states.get(kind) === state && needed(state) && !document.hidden) sync(state, true);

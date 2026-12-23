@@ -167,6 +167,7 @@ function createFeedback(kind, labels, classify, centers = []) {
     restore,
     restoreSteps,
     serialize,
+    labelFor: data => centers.find(entry => entry.data === data)?.label,
     encode,
     decode,
     get count() {

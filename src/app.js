@@ -246,7 +246,7 @@ function createAnswerPanel(name) {
     }
     const round = score >= 0.5,
       certainty = round ? score : 1 - score;
-    confidence.textContent = pct(certainty);
+    confidence.textContent = scoreText(certainty);
     prediction.textContent = round ? 'ㅇ' : 'ㅁ';
     bar.style.width = pct(certainty);
     box.title = 'ㅇ 점수 ' + (score * 100).toFixed(4) + '%';
@@ -384,6 +384,7 @@ const showSample = createPad(
     if (writing) draw();
   },
   stop,
+  strokes => coach.draftAnswer(strokes, taskKind()),
 );
 for (const [name, first, last] of jamo.groups) {
   const title = document.createElement('h3'),
@@ -954,7 +955,7 @@ function inkSnapshot() {
     ctx.font = '600 56px sans-serif';
     const label = isMulticlass
       ? score.label + '   ' + scoreText(score.score)
-      : binaryLabel(score) + '   ' + pct(Math.max(score, 1 - score));
+      : binaryLabel(score) + '   ' + scoreText(Math.max(score, 1 - score));
     ctx.fillText(label, 704, 260 + 160 * i, 390);
   });
   ctx.font = '22px sans-serif';
