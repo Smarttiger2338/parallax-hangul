@@ -9,3 +9,4 @@ src/corpus-results.js
 src/seri-matrices.js
 src/previous-weights.js
 src/letter-results.js
+src/focus-weights.js

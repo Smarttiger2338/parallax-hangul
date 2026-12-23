@@ -25,11 +25,65 @@ async function stroke(page, from, to) {
   await page.mouse.up();
 }
 
+async function checkSuggestions(page, origin) {
+  await page.goto(origin + '/?epoch=36#write-block');
+  const choices = page.locator('#answerChoices button');
+  await page.locator('#ink').waitFor();
+  assert.ok(await page.isHidden('#suggestions'));
+  await stroke(page, [0.35, 0.2], [0.35, 0.68]);
+  assert.match(await page.textContent('#answerHint'), /정답을 확인/);
+  const labels = await choices.allTextContents();
+  assert.equal(new Set(labels).size, labels.length);
+  assert.ok(labels.length >= 2 && labels.length <= 7);
+  for (const label of await page.locator('#models em, #models .runners i').allTextContents())
+    assert.ok(labels.includes(label));
+  await choices.nth(1).click();
+  assert.equal(await page.inputValue('#truth'), labels[1]);
+  assert.equal(await choices.nth(1).getAttribute('aria-pressed'), 'true');
+  assert.match(await page.textContent('#manageLessons'), /0개/);
+  await page.fill('#truth', '힣');
+  assert.equal(await page.locator('#answerChoices [aria-pressed=true]').count(), 0);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.click('#openFocus');
+  assert.match(await page.textContent('#focusInput'), /앙상블.*→/);
+  assert.equal(await page.locator('#focusRows tr').count(), 8);
+  assert.match(await page.textContent('#focusSummary'), /49장.*30 → 32/);
+  await page.selectOption('#focusSet', 'seri95');
+  assert.match(await page.textContent('#focusSummary'), /496장.*286 → 313/);
+  assert.ok(await page.locator('#focusDialog').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await page.click('#focusDialog .dismiss');
+  assert.equal(await page.inputValue('#truth'), '힣');
+  await choices.first().click();
+  await page.click('#teachNow');
+  await page.locator('#lessonResult').waitFor();
+  assert.ok(
+    await page.locator('#coach').evaluate(el => {
+      const top = el.getBoundingClientRect().top;
+      return (
+        el.querySelector('.row').getBoundingClientRect().top >= top &&
+        el.querySelector('#lessonResult').getBoundingClientRect().top < top + el.clientHeight
+      );
+    }),
+  );
+  await page.click('#erase');
+  assert.ok(await page.isHidden('#suggestions'));
+  for (const path of ['?epoch=36#draw', '?view=draw&epoch=36#binary']) {
+    await page.goto(origin + '/' + path);
+    await page.locator('#ink').waitFor({ timeout: 60000 });
+    await stroke(page, [0.35, 0.2], [0.35, 0.68]);
+    assert.ok(await page.isHidden('#openFocus'));
+    if (path.endsWith('binary')) assert.deepEqual((await choices.allTextContents()).sort(), ['ㅁ', 'ㅇ']);
+    await choices.first().click();
+    assert.equal(await page.inputValue('#truth'), await choices.first().textContent());
+  }
+}
+
 async function checkDrawing(page) {
   const truth = page.locator('#truth');
   await page.locator('#ink').click();
   await page.locator('#shortStroke').waitFor();
   assert.ok(await truth.isDisabled());
+  assert.ok(await page.isHidden('#suggestions'));
   await page.click('#erase');
   await stroke(page, [0.25, 0.25], [0.52, 0.25]);
   await page.locator('#shortStroke').waitFor({ state: 'hidden' });
@@ -100,7 +154,10 @@ async function checkHiddenReport(page, origin) {
   const other = await page.context().newPage();
   try {
     await other.goto(page.url());
-    for (const [view, answer] of [['map', '기'], ['vol', '']]) {
+    for (const [view, answer] of [
+      ['map', '기'],
+      ['vol', ''],
+    ]) {
       await page.fill('#truth', '이');
       await page.click('#teachNow');
       await page.locator('#lessonResult').waitFor();
@@ -1110,6 +1167,9 @@ async function run() {
       page.on('pageerror', error => errors.push(error.message));
       return page;
     }
+    const suggestions = await newTestPage();
+    await checkSuggestions(suggestions, origin);
+    await suggestions.context().close();
     // 같은 컨텍스트의 탭은 IndexedDB 학습 결과를 공유한다.
     const local = await newTestPage();
     await checkLocalTraining(local, origin);

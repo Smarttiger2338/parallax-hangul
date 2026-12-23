@@ -1,0 +1,34 @@
+{
+  "test": {
+    "raw": 23401,
+    "retained": 23395,
+    "overlap": 0,
+    "conflicts": [
+      [
+        "관",
+        "룻"
+      ],
+      [
+        "꿜",
+        "륵",
+        "얕",
+        "퉁"
+      ]
+    ],
+    "images": "d0f02344ca24451a4fbcac17d40cf3b42d91d2f10e8b6e5e3778648e5ec0e87f",
+    "labels": "3b2d8c343e7b0e16bf8daf2f5930a16cae52c022367228a753164d57dd795442"
+  },
+  "train": {
+    "raw": 193165,
+    "retained": 193160,
+    "overlap": 3,
+    "conflicts": [
+      [
+        "쬡",
+        "헤"
+      ]
+    ],
+    "images": "cda5fc3d4738233d5a90acd258133b63c0038c195bf04d1bc254c8fe5d17aacd",
+    "labels": "e35418e9837c2de3e334372fd64736cef940380c32df93c551aec4bde6484d1e"
+  }
+}

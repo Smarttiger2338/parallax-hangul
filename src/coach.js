@@ -274,6 +274,7 @@ function createCoach({ tasks, redraw, format, custom }) {
         ? '내 학습 기록에서 선택 · ' + lessonCount(adapter.count)
         : '공유할 글씨 없음';
     const hint = get('lessonHint');
+    hint.className = problem || current.failed ? 'lessonWarning' : '';
     if (current.job) hint.textContent = '복원이 끝나면 판정을 갱신합니다.';
     else if (problem || current.failed) hint.textContent = warning();
     else if (isExample) hint.textContent = '직접 쓴 글씨만 학습할 수 있습니다.';

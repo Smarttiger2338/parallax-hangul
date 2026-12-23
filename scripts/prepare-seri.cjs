@@ -4,7 +4,9 @@ const path = require('node:path');
 const { selection, pixelsOf, digest } = require('./clean-seri.cjs');
 const { normalize } = require('./seri95.cjs');
 const { spawn } = require('node:child_process');
-const [train, test, out] = process.argv.slice(2);
+const [train, test, out, flag] = process.argv.slice(2);
+const pe92 = flag === '--pe92';
+const classes = pe92 ? 2350 : 520;
 let heldOut;
 fs.mkdirSync(out, { recursive: true });
 
@@ -12,7 +14,7 @@ async function prepare(zip, split) {
   const training = split === 'train';
   const processData = spawn(
     'python3',
-    [path.join(__dirname, 'seri95.py'), zip, ...(training ? ['--train'] : [])],
+    [path.join(__dirname, 'seri95.py'), zip, ...(training ? ['--train'] : []), ...(pe92 ? ['--pe92'] : [])],
     { stdio: ['ignore', 'pipe', 'inherit'] },
   );
   const status = new Promise((resolve, reject) => {
@@ -48,8 +50,7 @@ async function prepare(zip, split) {
   } finally {
     fs.closeSync(file);
   }
-  if ((await status) !== 0 || buf.length || labels.size !== 520 || (!training && ids.length !== 51785))
-    throw Error('자료 변환 오류');
+  if ((await status) !== 0 || buf.length || labels.size !== classes) throw Error('자료 변환 오류');
   if (!training) heldOut = rows.keys();
   const tmp = path.join(out, split + '.tmp'),
     bytes = fs.readFileSync(tmp),
@@ -64,14 +65,9 @@ async function prepare(zip, split) {
     labelsBin = Buffer.from(Uint16Array.from(ids.slice(0, n)).buffer);
   const report = { ...rows.report(), images: digest(clean), labels: digest(labelsBin) };
   console.log(split, report);
-  require('node:assert/strict').deepEqual(report, require('../docs/seri-quality.json')[split]);
-  if (
-    n !== (training ? 465665 : 51783) ||
-    new Set(ids.slice(0, n)).size !== 520 ||
-    report.overlap ||
-    report.conflicts.length !== (training ? 5 : 1)
-  )
-    throw Error('SERI95 정제 결과 확인 필요');
+  const quality = pe92 ? require('../docs/pe92-quality.json') : require('../docs/seri-quality.json');
+  require('node:assert/strict').deepEqual(report, quality[split]);
+  if (new Set(ids.slice(0, n)).size !== classes) throw Error('정제 후 글자 수 확인 필요');
   fs.writeFileSync(path.join(out, split + '.ids'), labelsBin);
   fs.writeFileSync(path.join(out, split + '.bin'), clean);
   fs.unlinkSync(tmp);

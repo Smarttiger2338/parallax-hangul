@@ -455,6 +455,54 @@ function updatePredictionNote() {
 }
 window.addEventListener('communitysync', updatePredictionNote);
 
+function updateChoiceSelection() {
+  const value = $('truth').value.trim().normalize('NFC');
+  for (const button of $('answerChoices').children)
+    button.setAttribute('aria-pressed', String(button.textContent === value));
+}
+
+function showSuggestions(current, combined) {
+  const panel = $('suggestions');
+  panel.hidden = !writing || !!sampleName || !current || $('truth').disabled;
+  if (panel.hidden) return;
+  const hint = $('answerHint');
+  hint.dataset.diff = String(current.diff);
+  hint.textContent = current.diff ? 'A와 B가 달라요. 정답을 확인하세요.' : '후보를 눌러 정답 입력';
+  const labels = new Set([combined.label]);
+  if (isMulticlass) {
+    for (let rank = 0; rank < 3; rank++) {
+      for (const score of [current.a, current.b]) {
+        if (score.ranked[rank]) labels.add(score.ranked[rank].label);
+      }
+    }
+  } else {
+    for (const label of tasks.binary.labels) labels.add(label);
+  }
+  const choices = $('answerChoices');
+  const key = [...labels].join('');
+  if (choices.dataset.labels !== key) {
+    choices.dataset.labels = key;
+    choices.replaceChildren(
+      ...Array.from(labels, label => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = label;
+        button.setAttribute('aria-label', label + ' 정답 입력');
+        button.onclick = () => {
+          if ($('truth').disabled || panel.hidden) return;
+          $('truth').value = label;
+          $('truth').dispatchEvent(new Event('input', { bubbles: true }));
+        };
+        return button;
+      }),
+    );
+  }
+  updateChoiceSelection();
+}
+document.addEventListener('input', event => {
+  if (event.target === $('truth') && !$('suggestions').hidden) updateChoiceSelection();
+});
+
 function draw() {
   if (!view) return;
   const rows = visibleFrames(),
@@ -503,6 +551,8 @@ function draw() {
     b.setAttribute('aria-label', b.title);
   }
   const combined = current && ensembleAnswer(current);
+  showSuggestions(current, combined);
+  $('openFocus').hidden = !writing || !blockMode;
   const prediction = combined ? combined.label + '  ' + scoreText(combined.score) : '—';
   $('ensembleAnswer').textContent = '앙상블　' + prediction;
   $('quickEnsemble').textContent = '합산 ' + prediction;
@@ -992,6 +1042,10 @@ function dialog(id) {
 }
 document.querySelectorAll('.dismiss').forEach(b => (b.onclick = () => b.closest('dialog').close()));
 $('about').onclick = () => dialog('info');
+$('openFocus').onclick = () => {
+  showFocus(blockAtlas, results && !sampleName ? ink : null);
+  dialog('focusDialog');
+};
 let savedDrawing = null;
 function updateSaveButtons() {
   const busy = writing && (!results || coach.restoring || coach.restoreFailed);
