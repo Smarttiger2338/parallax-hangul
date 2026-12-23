@@ -65,6 +65,9 @@ async function checkDrawing(page) {
 
 async function checkEvaluation(page) {
   await page.click('#openAnalysis');
+  const heat = new URL(page.url()).searchParams;
+  assert.equal(heat.get('study'), 'heat');
+  assert.deepEqual([...heat.keys()].sort(), ['epoch', 'study', 'view']);
   await page.click('[data-panel="effects"]');
   await page.fill('#testLabel', '이');
   await page.click('#addTest button');
@@ -174,8 +177,24 @@ async function checkLoading(page, origin) {
   await page.route(weights, () => {});
   await page.goto(origin + '/#syllables');
   await page.locator('#skipBlocks').waitFor();
+  // 화면이 열려도 캐시나 메인 스레드에서 결과를 가져왔을 수 있다.
+  await page.evaluate(() => {
+    window.jamoEpochs = [];
+    window.Worker = class extends Worker {
+      constructor(...args) {
+        super(...args);
+        this.addEventListener('message', ({ data }) => {
+          if (data?.test?.a && data.test.b) window.jamoEpochs.push(data.e);
+        });
+      }
+    };
+  });
   await page.click('#skipBlocks');
-  await page.locator('#allLetters[aria-pressed=true]').waitFor();
+  await page.locator('#allLetters[aria-pressed=true]').waitFor({ timeout: 60000 });
+  assert.deepEqual(
+    await page.evaluate(() => window.jamoEpochs),
+    Array.from({ length: 36 }, (_, i) => i),
+  );
   assert.ok(await page.isHidden('#loading'));
   await page.unroute(weights);
   await page.route(weights, route => route.fulfill({ status: 503 }), { times: 1 });
@@ -185,24 +204,49 @@ async function checkLoading(page, origin) {
   assert.equal(await page.locator('#modelProgress').getAttribute('value'), '100');
 }
 
-async function checkLocalTraining(context, origin) {
-  const page = await context.newPage();
-  try {
-    await page.addInitScript(() => Object.defineProperty(window, 'Worker', { value: undefined }));
-    await page.goto(origin + '/?epoch=36#vol');
-    // 한 번에 36회차를 모두 계산하면 브라우저가 중간 진행률을 표시할 수 없다.
-    await page.waitForFunction(
-      () => {
-        const match = document.getElementById('loadingMessage')?.textContent.match(/(\d+) \/ 36/);
-        return match && Number(match[1]) < 36;
-      },
-      null,
-      { timeout: 60000 },
-    );
-    await page.locator('#letterFilter').waitFor({ timeout: 60000 });
-  } finally {
-    await page.close();
-  }
+async function checkLocalTraining(page, origin) {
+  await page.addInitScript(() => Object.defineProperty(window, 'Worker', { value: undefined }));
+  await page.goto(origin + '/?epoch=36#vol');
+  // 한 번에 36회차를 모두 계산하면 브라우저가 중간 진행률을 표시할 수 없다.
+  await page.waitForFunction(
+    () => {
+      const match = document.getElementById('loadingMessage')?.textContent.match(/(\d+) \/ 36/);
+      return match && Number(match[1]) < 36;
+    },
+    null,
+    { timeout: 60000 },
+  );
+  await page.locator('#letterFilter').waitFor({ timeout: 60000 });
+  assert.match(await page.textContent('#loadingMessage'), /36 \/ 36$/);
+}
+
+async function checkAnalysisHistory(page, origin) {
+  await page.goto(origin + '/?epoch=36&id=2265&level=1#syllables');
+  await page.click('#map');
+  await page.click('#mapIn');
+  const map = page.url();
+  await page.click('#openAnalysis');
+  const analysis = page.url();
+  assert.equal(new URL(analysis).searchParams.get('study'), 'mistakes');
+  const count = await page.textContent('#mistakeCount');
+  await page.goBack();
+  await page.locator('#analysis').waitFor({ state: 'hidden' });
+  assert.equal(page.url(), map);
+  assert.equal(await page.getAttribute('#map', 'aria-pressed'), 'true');
+  assert.equal(await page.textContent('#mapReset'), '150%');
+  await page.goForward();
+  await page.locator('#analysis[open] #mistakeKind').waitFor();
+  assert.equal(page.url(), analysis);
+  await page.reload();
+  await page.locator('#analysis[open] #mistakeKind').waitFor();
+  assert.equal(page.url(), analysis);
+  assert.equal(await page.textContent('#analysisScope'), 'ㄷ 초성');
+  assert.equal(await page.textContent('#mistakeCount'), count);
+  await closeAnalysis(page);
+  assert.equal(page.url(), map);
+  assert.equal(await page.textContent('#mapReset'), '150%');
+  await page.goBack();
+  await page.locator('#vol[aria-pressed=true]').waitFor();
 }
 
 async function checkMistakeLinks(page, origin) {
@@ -216,6 +260,7 @@ async function checkMistakeLinks(page, origin) {
     await page.click('#write');
     assert.ok(!new URL(page.url()).searchParams.has('id'));
     await page.click('#openAnalysis');
+    assert.equal(new URL(page.url()).searchParams.get('study'), 'effects');
     await page.click('[data-panel=mistakes]');
     await page.selectOption('#mistakeKind', kind);
     // 새 탭에는 원래 탭의 history.state가 없다.
@@ -1015,21 +1060,29 @@ async function run() {
     buildSite(dir);
     build([], path.join(dir, 'community'));
     browser = await chromium.launch({ channel: 'chrome' });
-    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-    const page = await context.newPage();
-    page.setDefaultTimeout(15000);
     const errors = [];
-    page.on('pageerror', error => errors.push(error.message));
-    // 테스트용 배포 파일만 읽는다. 외부 연결과 기존 브라우저 기록은 사용하지 않는다.
     const origin = 'http://127.0.0.1';
-    await page.context().route('**/*', route => {
-      const url = new URL(route.request().url());
-      if (url.origin !== origin) return route.abort();
-      const file = path.join(dir, url.pathname === '/' ? 'index.html' : url.pathname);
-      return fs.existsSync(file) ? route.fulfill({ path: file }) : route.fulfill({ status: 404 });
-    });
-    await checkLocalTraining(context, origin);
+    async function newTestPage() {
+      const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      // 두 학습 경로 모두 테스트용 배포 파일만 읽는다.
+      await context.route('**/*', route => {
+        const url = new URL(route.request().url());
+        if (url.origin !== origin) return route.abort();
+        const file = path.join(dir, url.pathname === '/' ? 'index.html' : url.pathname);
+        return fs.existsSync(file) ? route.fulfill({ path: file }) : route.fulfill({ status: 404 });
+      });
+      const page = await context.newPage();
+      page.setDefaultTimeout(15000);
+      page.on('pageerror', error => errors.push(error.message));
+      return page;
+    }
+    // 같은 컨텍스트의 탭은 IndexedDB 학습 결과를 공유한다.
+    const local = await newTestPage();
+    await checkLocalTraining(local, origin);
+    await local.context().close();
+    const page = await newTestPage();
     await checkLoading(page, origin);
+    await checkAnalysisHistory(page, origin);
     await checkMistakeLinks(page, origin);
     await page.goto(origin + '/?epoch=36#write-block');
     await page.locator('main:not([inert])').waitFor();
@@ -1134,6 +1187,7 @@ async function run() {
     await page.locator('#twoLetters[aria-pressed=true]').waitFor();
     await page.locator('#models strong').first().filter({ hasText: '>99.9%' }).waitFor();
     await page.click('#openAnalysis');
+    assert.equal(new URL(page.url()).searchParams.get('study'), 'heat');
     await page.locator('#answerA').filter({ hasText: '>99.9%' }).waitFor();
     await closeAnalysis(page);
     await page.setViewportSize({ width: 320, height: 650 });

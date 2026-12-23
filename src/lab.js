@@ -6,7 +6,8 @@ function setupAnalysis() {
 
   let study;
   function launchStudy(input) {
-    $('openAnalysis').click();
+    // 복원 중에는 기본 탭의 주소로 공유 링크나 방문 기록을 덮어쓰지 않는다.
+    openAnalysis();
     if (input !== 'drawing') {
       at = readAddress(location).epoch;
       $('analysisEpoch').value = at + 1;
@@ -823,7 +824,7 @@ function setupAnalysis() {
     $('moreTests').onclick = null;
     $('testList').replaceChildren();
   };
-  $('openAnalysis').onclick = () => {
+  function openAnalysis() {
     delete modal.dataset.navigating;
     at = epoch;
     selected = glyph;
@@ -837,6 +838,10 @@ function setupAnalysis() {
     $('testMessage').textContent = '';
     show(writing ? (ink ? 'heat' : 'effects') : isMulticlass ? 'mistakes' : 'heat');
     dialog('analysis');
+  }
+  $('openAnalysis').onclick = () => {
+    openAnalysis();
+    syncPanel();
   };
   return launchStudy;
 }
