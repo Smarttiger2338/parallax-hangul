@@ -220,7 +220,16 @@ async function checkStudy(page, origin) {
     const data = JSON.parse(fs.readFileSync(await file.path(), 'utf8'));
     assert.equal(data.scores.length, 36);
     if (type === 'race') {
+      assert.equal(data.version, 'linear-relu24-v2');
+      await page.fill('#raceLetters', '한글');
+      assert.ok(await page.isDisabled('#raceLink'));
+      assert.ok(await page.isDisabled('#saveStudy'));
+      assert.ok(await page.isHidden('#raceOutput'));
+      await page.fill('#raceLetters', data.input.letters);
+      assert.ok(await page.isEnabled('#saveStudy'));
       await page.fill('#raceSeed', '18');
+      assert.match(await page.textContent('#raceStatus'), /다시 학습/);
+      assert.ok(await page.isDisabled('#saveStudy'));
       await page.click('#raceForm button');
       await page.locator('#raceTitle').filter({ hasText: '시드 18' }).waitFor();
     }
@@ -268,6 +277,19 @@ async function checkStudy(page, origin) {
   await page.fill('#pairLabel', '가');
   await page.getByRole('button', { name: '학습 전후 비교' }).click();
   await page.locator('#pairTitle').filter({ hasText: '정답 가' }).waitFor();
+  const [ownFile] = await Promise.all([page.waitForEvent('download'), page.click('#saveStudy')]);
+  const own = JSON.parse(fs.readFileSync(await ownFile.path(), 'utf8'));
+  const { blocks, blockAtlas, runPair, experimentScores } = require('../../scripts/models.cjs');
+  const previous = runPair({ labels: blocks.labels, classify: blockAtlas('block').classify }, own.input);
+  const oldFile = { ...own, version: 'block-v2', scores: experimentScores('pair', previous.rows) };
+  await page.setInputFiles('#studyFile', {
+    name: 'old.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(oldFile)),
+  });
+  await page.locator('#mixedDelta').filter({ hasText: '모델 차이' }).waitFor();
+  assert.match(await page.textContent('#replayDelta'), /혼합 모델끼리.*A 0\.00%p.*B 0\.00%p/);
+  await page.click('#forgetReplay');
   await page.click('#pairSubmit');
   assert.ok(await page.isDisabled('#publicDraft'));
   await page.check('#testConsent');
@@ -276,6 +298,35 @@ async function checkStudy(page, origin) {
   await replay('pair');
   await page.click('#pairClear');
   assert.ok(await page.isHidden('#pairOutput'));
+  await page.click('#analysis .dismiss');
+  const { trainComparison } = require('../../scripts/models.cjs');
+  const input = { kind: 'jamo', letters: 'ㅣㅡ', seed: 22 };
+  await page.goto(origin + '/?compare=ㅣㅡ&rng=22&epoch=36#vol');
+  await page.locator('#raceStatus').filter({ hasText: '학습 완료' }).waitFor();
+  const [raceFile] = await Promise.all([page.waitForEvent('download'), page.click('#saveStudy')]);
+  const race = JSON.parse(fs.readFileSync(await raceFile.path(), 'utf8'));
+  const scores = legacy => {
+    const rows = [];
+    trainComparison({ ...input, legacy }, r => rows.push(r));
+    return experimentScores('race', rows);
+  };
+  const expected = scores(false);
+  assert.equal(race.scores.length, 36);
+  for (const [j, row] of race.scores.entries()) {
+    for (const i of [0, 2]) assert.equal(row[i], expected[j][i]);
+    for (const i of [1, 3]) assert.ok(Math.abs(row[i] - expected[j][i]) < 1e-9);
+  }
+  const v1 = { ...race, version: 'linear-relu24-v1', scores: scores(true) };
+  assert.notDeepEqual(v1.scores, expected);
+  await page.setInputFiles('#studyFile', {
+    name: 'v1.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(v1)),
+  });
+  await page
+    .locator('#replayNote')
+    .filter({ hasText: /36회 결과 일치.*이전 방식/ })
+    .waitFor();
   await page.click('#analysis .dismiss');
   for (const hash of ['vol', 'binary']) {
     await page.goto(origin + '/?epoch=21&id=13#' + hash);
@@ -337,6 +388,19 @@ async function checkLegacyLessons(page, origin) {
     .map(s => s.split(','));
   assert.equal(row[header.indexOf('community_status')], 'stale');
   assert.ok(Date.parse(row[header.indexOf('community_synced_at')]));
+  assert.equal(row[header.indexOf('community_connection')], 'offline');
+  await page.click('#communityButton');
+  await page.uncheck('#applyCommunity');
+  assert.match(await page.textContent('#communityStatus'), /꺼짐.*미적용.*연결 실패/);
+  await page.click('#community .dismiss');
+  assert.ok(await page.isHidden('#predictionNote'));
+  const off = await page.evaluate(() => exportContext());
+  assert.equal(off.community_status, 'off');
+  assert.equal(off.community_applied, 0);
+  assert.equal(off.community_connection, 'offline');
+  await page.click('#communityButton');
+  await page.check('#applyCommunity');
+  await page.click('#community .dismiss');
   await page.click('#openAnalysis');
   await page.click('[data-panel=study]');
   await page.locator('#fieldCount').filter({ hasText: '모델 버전' }).waitFor();
@@ -364,7 +428,23 @@ async function checkStudyLinks(page, origin) {
   await page.goBack();
   await page.click('[data-study=units]');
   assert.match(await page.textContent('#unitScores'), /한 점수 >99\.9%/);
-  await page.click('[data-study=field]');
+  await page.click('[data-panel=heat]');
+  await page.getByRole('slider', { name: '가로 이동' }).press('End');
+  assert.match(await page.textContent('#answerA'), /친/);
+  assert.match(await page.textContent('#answerB'), /횐/);
+  await page.click('#compareDrawing');
+  assert.equal(await page.inputValue('#corpusInput'), 'changed');
+  await page.click('#corpusLoad');
+  const mixed = page.locator('#corpusAnswers tr').last();
+  await mixed.waitFor();
+  assert.match(await mixed.textContent(), /친39\.4%횐82\.1%/);
+  await page.selectOption('#corpusInput', 'original');
+  assert.match(await mixed.textContent(), /한>99\.9%한99\.7%/);
+  await page.locator('#analysisEpoch').press('Home');
+  assert.equal(await page.inputValue('#corpusInput'), 'original');
+  await page.locator('#analysisEpoch').press('End');
+  await page.selectOption('#corpusInput', 'changed');
+  assert.match(await mixed.textContent(), /친39\.4%횐82\.1%/);
   await page.route('**/seri-matrices.js*', r => r.fulfill({ status: 503 }), { times: 1 });
   await page.click('#realErrors summary');
   await page.click('#errorRetry');
@@ -380,6 +460,60 @@ async function checkStudyLinks(page, origin) {
   assert.match(await page.textContent('#rankRows'), /45 \/ 99.*48 \/ 99/);
   await page.selectOption('#matrixPart', '2');
   assert.match(await page.textContent('#errorPairs'), /ㅡ → ㅗ/);
+  const [filtered] = await Promise.all([page.waitForEvent('download'), page.click('#matrixFiltered')]);
+  const pairs = fs
+    .readFileSync(await filtered.path(), 'utf8')
+    .trim()
+    .split('\r\n');
+  assert.ok(pairs.length > 1);
+  assert.ok(pairs.slice(1).every(r => r.startsWith('block-v3,36,흥,weak,same,중성,ㅡ,')));
+  // ‘홍’ 14장과 ‘총’ 1장은 모두 ㅡ를 ㅗ로 잘못 읽었다.
+  assert.ok(pairs.includes('block-v3,36,흥,weak,same,중성,ㅡ,ㅗ,15'));
+  await page.selectOption('#matrixMetric', 'a');
+  await page.locator('#analysisEpoch').press('ArrowLeft');
+  await page
+    .locator('#errorScope')
+    .filter({ hasText: /^35회차/ })
+    .waitFor();
+  const conditions = { study: 'errors', epoch: '35', letter: '흥', sort: 'weak', metric: 'a', part: '2' };
+  const checkAddress = async () => {
+    await page
+      .locator('#errorScope')
+      .filter({ hasText: /^35회차/ })
+      .waitFor();
+    assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams), conditions);
+    for (const [name, value] of Object.entries({
+      errorSearch: '흥',
+      errorSort: 'weak',
+      matrixMetric: 'a',
+      matrixPart: '2',
+      analysisEpoch: '35',
+    }))
+      assert.equal(await page.inputValue('#' + name), value);
+  };
+  await checkAddress();
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }),
+  );
+  await page.click('#errorShare');
+  assert.equal(await page.inputValue('#errorURL'), page.url());
+  await page.goBack();
+  await page.locator('#seriRows tr').first().waitFor();
+  assert.equal(page.url(), url);
+  await page.goForward();
+  await checkAddress();
+  await page.reload();
+  await checkAddress();
+  await page.fill('#errorSearch', '가');
+  assert.match(await page.textContent('#rankScope'), /60% 미만/);
+  await page.click('#errorUnfilter');
+  assert.match(await page.textContent('#errorTitle'), /가 · 100장/);
+  await page.fill('#errorSearch', '힣');
+  assert.match(await page.textContent('#rankScope'), /520자에.*없습니다/);
+  await page.fill('#errorSearch', '두글자');
+  assert.match(await page.textContent('#rankScope'), /완성형 한 글자/);
+  assert.ok(await page.isDisabled('#errorShare'));
+  assert.ok(!new URL(page.url()).searchParams.has('letter'));
   await page.click('#errorReset');
   await page.selectOption('#matrixMetric', 'a');
   await page.locator('#analysisEpoch').press('Home');
@@ -394,6 +528,11 @@ async function checkStudyLinks(page, origin) {
   await page.goto(origin + '/?study=errors&epoch=36#syllables');
   await page.locator('#errorScope').filter({ hasText: '3,451장' }).waitFor();
   assert.ok(await page.isVisible('#rankRows'));
+  await page.click('#rankNext');
+  assert.equal(new URL(page.url()).searchParams.get('page'), '2');
+  await page.reload();
+  await page.locator('#rankPage').filter({ hasText: '2 / 65' }).waitFor();
+  assert.match(await page.textContent('#rankRows'), /9위/);
 }
 
 async function checkPairReplay(page, origin) {
@@ -447,6 +586,9 @@ async function checkPairReplay(page, origin) {
         [0, 1].map(i => rows[at][i].label + ' → ' + rows[at][i + 2].label),
       );
   }
+  await page.locator('#analysisEpoch').press('Home');
+  for (let i = 1; i < 9; i++) await page.locator('#analysisEpoch').press('ArrowRight');
+  assert.match(await page.textContent('#mixedCards'), /0\.005%p 미만 증가/);
   assert.ok(await page.isHidden('#pairOutput'));
   assert.ok(await page.locator('#analysis').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
   await page.click('#analysis .dismiss');

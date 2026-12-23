@@ -67,6 +67,59 @@ function createSeriAnalysis() {
     letters,
     groups,
     page = 0;
+  const metricSelect = $('matrixMetric'),
+    part = $('matrixPart');
+  const controls = { sort: order, metric: metricSelect, part };
+  const term = () => search.value.trim().normalize('NFC');
+  function address() {
+    const url = new URL(location.href);
+    url.hash = 'syllables';
+    const q = new URLSearchParams({ study: 'errors', epoch: at + 1 });
+    // 공유 주소에는 공개 통계의 완성형 한 글자와 선택지 값만 넣는다.
+    if (/^[가-힣]$/.test(term())) q.set('letter', term());
+    for (const [key, select] of Object.entries(controls))
+      if (select.selectedIndex > 0) q.set(key, select.value);
+    if (page && !term()) q.set('page', page + 1);
+    url.search = q;
+    return url.href;
+  }
+  function sync() {
+    if (!details.open || !$('analysis').open || details.closest('[hidden]')) return;
+    $('errorURL').hidden = true;
+    $('errorShareNote').textContent = '';
+    try {
+      syncErrorAddress(address());
+    } catch (err) {
+      // 브라우저가 짧은 시간의 연속 주소 변경을 제한해도 분석과 링크 복사는 유지한다.
+      if (err.name !== 'SecurityError') throw err;
+      $('errorShareNote').textContent = '주소를 갱신하지 못했습니다. 오답 분석 링크 복사를 이용하세요.';
+    }
+  }
+  function restore(params) {
+    const letter = (params.get('letter') || '').normalize('NFC');
+    search.value = /^[가-힣]$/.test(letter) ? letter : '';
+    for (const [key, select] of Object.entries(controls)) {
+      select.value = params.get(key) || '';
+      if (select.selectedIndex < 0) select.selectedIndex = 0;
+    }
+    const requested = Number(params.get('page'));
+    page = !search.value && Number.isSafeInteger(requested) && requested > 0 ? requested - 1 : 0;
+    details.open = true;
+    refresh();
+  }
+  $('errorShare').hidden = location.protocol === 'file:';
+  $('errorShare').onclick = async () => {
+    const url = address();
+    try {
+      await navigator.clipboard.writeText(url);
+      if (url === address()) $('errorShareNote').textContent = '오답 분석 링크를 복사했습니다.';
+    } catch {
+      if (url !== address()) return;
+      $('errorURL').value = url;
+      $('errorURL').hidden = false;
+      $('errorURL').select();
+    }
+  };
   function load() {
     if (request) return request;
     request = new Promise((resolve, reject) => {
@@ -152,17 +205,27 @@ function createSeriAnalysis() {
   }
   function filter() {
     if (loaded !== at) return;
-    const text = search.value.trim().normalize('NFC');
+    const text = term();
     const ranked = letters.filter(r => order.value !== 'weak' || isWeak(r));
     ranked.sort((a, b) => sortKey(a) - sortKey(b));
     const rows = text ? ranked.filter(r => r.truth === text) : ranked;
     const pages = Math.ceil(rows.length / pageSize);
     page = Math.max(0, Math.min(pages - 1, page));
+    const valid = /^[가-힣]$/.test(text);
+    const filtered = valid && !rows.length && letters.some(r => r.truth === text);
+    $('errorUnfilter').hidden = !filtered;
+    $('errorShare').disabled = !!text && !valid;
     $('rankScope').textContent = rows.length
       ? text
         ? ranked.length + '자 중 ' + (ranked.indexOf(rows[0]) + 1) + '번째'
         : rows.length + '자 · 글자를 누르면 해당 글씨의 오답만 봅니다.'
-      : '이 조건에 맞는 검증 글자가 없습니다.';
+      : !text
+        ? '이 회차에는 두 모델 모두 정답률이 60% 미만인 글자가 없습니다.'
+        : !valid
+          ? '가부터 힣까지 완성형 한 글자를 입력하세요.'
+          : filtered
+            ? '‘' + text + '’ 검색 결과가 ‘둘 다 60% 미만’ 조건에서 제외됐습니다.'
+            : 'SERI95 검증 자료 520자에 ‘' + text + '’이 없습니다.';
     $('rankRows').replaceChildren(
       ...rows.slice(page * pageSize, (page + 1) * pageSize).map((r, i) => {
         const tr = document.createElement('tr');
@@ -170,7 +233,7 @@ function createSeriAnalysis() {
         button.textContent = r.truth;
         button.onclick = () => {
           search.value = r.truth;
-          filter();
+          applyFilter();
         };
         const title = cell(tr, button, 'row');
         if (!text) {
@@ -191,6 +254,7 @@ function createSeriAnalysis() {
     $('rankBack').disabled = page === 0;
     $('rankNext').disabled = page + 1 >= pages;
     $('rankPage').textContent = page + 1 + ' / ' + pages;
+    sync();
     $('errorDetail').hidden = !rows.length;
     if (!rows.length) return;
     $('errorTitle').textContent =
@@ -206,12 +270,16 @@ function createSeriAnalysis() {
     );
     matrix();
   }
-  function matrix() {
-    const metric = $('matrixMetric').value;
-    const group = groups[Number($('matrixPart').value)];
-    const pairs = Array.from(group.pairs.values())
+  function rankedPairs(group, metric) {
+    return Array.from(group.pairs.values())
       .filter(r => r[metric])
       .sort((a, b) => b[metric] - a[metric]);
+  }
+  function matrix() {
+    const metric = metricSelect.value;
+    const group = groups[Number(part.value)];
+    const pairs = rankedPairs(group, metric);
+    $('matrixFiltered').disabled = !pairs.length;
     const table = $('errorMatrix');
     table.replaceChildren();
     $('errorPairs').textContent = pairs
@@ -237,6 +305,26 @@ function createSeriAnalysis() {
       }
     }
   }
+  $('matrixFiltered').onclick = () => {
+    const group = groups[Number(part.value)];
+    const rows = ['model,epoch,letter,sort,metric,unit,truth,prediction,count'];
+    const scope = [blockModelId, at + 1, term(), order.value, metricSelect.value, group.name];
+    for (const r of rankedPairs(group, metricSelect.value)) {
+      rows.push([...scope, r.left, r.right, r[metricSelect.value]].join(','));
+    }
+    download(
+      new Blob(['\ufeff' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8' }),
+      'seri95-errors-' +
+        (at + 1) +
+        '-' +
+        (term() || order.value) +
+        '-' +
+        metricSelect.value +
+        '-' +
+        group.name +
+        '.csv',
+    );
+  };
   $('matrixSave').onclick = () => {
     const rows = ['model,epoch,truth,prediction,A,B,both'];
     for (const item of letters)
@@ -247,10 +335,18 @@ function createSeriAnalysis() {
       'seri95-' + (at + 1) + '.csv',
     );
   };
-  $('matrixMetric').onchange = $('matrixPart').onchange = matrix;
-  search.oninput = order.onchange = () => {
+  metricSelect.onchange = part.onchange = () => {
+    matrix();
+    sync();
+  };
+  function applyFilter() {
     page = 0;
     filter();
+  }
+  search.oninput = order.onchange = applyFilter;
+  $('errorUnfilter').onclick = () => {
+    order.value = 'low';
+    applyFilter();
   };
   $('errorReset').onclick = () => {
     search.value = '';
@@ -266,8 +362,24 @@ function createSeriAnalysis() {
     page++;
     filter();
   };
-  details.ontoggle = $('errorRetry').onclick = refresh;
+  details.ontoggle = () => {
+    if (details.open) {
+      sync();
+      refresh();
+    } else if (
+      $('analysis').open &&
+      !details.closest('[hidden]') &&
+      new URLSearchParams(location.search).get('study') === 'errors'
+    ) {
+      const url = new URL(location.href);
+      url.search = new URLSearchParams({ study: 'corpus', epoch: at + 1 });
+      syncErrorAddress(url.href);
+    }
+  };
+  $('errorRetry').onclick = refresh;
   return {
+    restore,
+    sync,
     render(epoch) {
       if (epoch === at) return;
       at = epoch;

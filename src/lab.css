@@ -972,6 +972,16 @@
   max-width: 100%;
   min-width: 0;
 }
+#errorURL {
+  width: 100%;
+  box-sizing: border-box;
+}
+#realErrors .action {
+  margin-top: 8px;
+}
+#errorShareNote:empty {
+  display: none;
+}
 #errorSearch {
   background: #101f2f;
   border: 1px solid var(--line);

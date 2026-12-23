@@ -116,6 +116,9 @@ async function checkEvaluationOrder() {
     community.snapshot('binary', true);
     await new Promise(setImmediate);
     assert.equal(community.snapshot('binary').error, true);
+    assert.equal(community.snapshot('binary').status, 'off');
+    assert.equal(community.snapshot('binary').connection, 'offline');
+    assert.match(get('communityStatus').textContent, /꺼짐.*미적용.*연결 실패/);
     offline = false;
     events.online();
     await new Promise(setImmediate);

@@ -14,14 +14,20 @@ function createCommunity({ tasks, custom, changed, history }) {
     return !remote || indexMissing || !!state.fileMissing;
   }
 
+  function connection(state) {
+    if (localOnly(state)) return 'local';
+    if (state.busy) return 'syncing';
+    if (state.error) return 'offline';
+    return state.revision ? 'ok' : 'pending';
+  }
+
   function syncStatus(state) {
     if (!enabled) return 'off';
     if (state.error || localOnly(state)) {
       if (state.revision) return 'stale';
       return state.error ? 'offline' : 'local';
     }
-    if (state.busy) return 'syncing';
-    return state.revision ? 'ok' : 'pending';
+    return connection(state);
   }
 
   function buttonLabel(state) {
@@ -36,6 +42,16 @@ function createCommunity({ tasks, custom, changed, history }) {
 
   function statusMessage(state) {
     const { busy, error, revision, adapter, progress } = state;
+    if (!enabled) {
+      const label = {
+        local: '로컬',
+        syncing: '연결 확인 중',
+        offline: '연결 실패',
+        ok: '연결됨',
+        pending: '연결 확인 전',
+      };
+      return '공동 학습 꺼짐 · 판정에 미적용 · ' + label[connection(state)];
+    }
     if (!remote) return '공동 학습은 웹사이트에서 이용할 수 있습니다.';
     if (localOnly(state))
       return revision
@@ -47,7 +63,6 @@ function createCommunity({ tasks, custom, changed, history }) {
       return revision
         ? '연결 실패 · 이전 결과 유지'
         : '공동 학습 연결 실패 · 내 학습 기록은 계속 사용할 수 있습니다.';
-    if (!enabled) return '공동 학습 꺼짐';
     if (!adapter.count) return '이 모드에 반영된 글씨가 없습니다.';
     return '손글씨 판정과 3D에 적용 중입니다. 예시와 검증 점수는 그대로입니다.';
   }
@@ -277,6 +292,7 @@ function createCommunity({ tasks, custom, changed, history }) {
         revision: state.revision || '',
         syncedAt: state.syncedAt || '',
         status: syncStatus(state),
+        connection: connection(state),
         shared: state?.revision ? state.adapter : null,
         enabled,
         busy: !!state?.busy,

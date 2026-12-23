@@ -40,6 +40,7 @@ function createStudy() {
     at,
     source,
     sourceName,
+    transformed,
     stats,
     request;
   const menu = Array.from($('studyMenu').children);
@@ -47,7 +48,7 @@ function createStudy() {
   const corpus = createCorpusComparison(jump);
   function field() {
     $('seri').hidden = kind !== 'block';
-    if (kind === 'block') corpus.render(at, source, sourceName);
+    if (kind === 'block') corpus.render(at, source, sourceName, transformed);
     $('fieldResults').replaceChildren();
     $('fieldDiff').textContent = '';
     if (!stats) return;
@@ -230,9 +231,27 @@ function createStudy() {
     $('analysisEpoch').value = j + 1;
     $('analysisEpoch').dispatchEvent(new Event('input'));
   }
+  function raceChanged() {
+    return (
+      race &&
+      (race.input.letters !== $('raceLetters').value.trim().normalize('NFC') ||
+        race.input.seed !== $('raceSeed').valueAsNumber)
+    );
+  }
+  $('raceForm').oninput = () => {
+    $('fileMessage').textContent = '';
+    $('studyURL').hidden = true;
+    $('raceStatus').textContent = !race
+      ? ''
+      : raceChanged()
+        ? '조건이 바뀌었습니다. 다시 학습한 뒤 저장하거나 공유하세요.'
+        : '직전 학습과 같은 조건입니다.';
+    raceResults();
+    sharing();
+  };
   function raceResults() {
-    $('raceOutput').hidden = !race;
-    if (!race) return;
+    $('raceOutput').hidden = !race || raceChanged();
+    if ($('raceOutput').hidden) return;
     const { input, rows } = race;
     const n = input.letters.length * 16;
     $('raceTitle').textContent = input.letters + ' · 시드 ' + input.seed + ' · ' + (at + 1) + '회차';
@@ -268,9 +287,15 @@ function createStudy() {
     const form = $('raceForm');
     for (const el of form.elements) el.disabled = true;
     try {
-      const rows = await runTraining([rasterInk, createJamo, createBlocks], trainComparison, input, n => {
-        if (key === sessionKey) status.textContent = '학습 중 · ' + n + ' / 36';
-      });
+      const legacy = imported?.version === 'linear-relu24-v1';
+      const rows = await runTraining(
+        [rasterInk, createJamo, createBlocks, comparisonData],
+        trainComparison,
+        { ...input, legacy },
+        n => {
+          if (key === sessionKey) status.textContent = '학습 중 · ' + n + ' / 36';
+        },
+      );
       if (sessionKey !== key) return;
       if (imported) {
         status.textContent = '파일 재현 완료';
@@ -401,6 +426,7 @@ function createStudy() {
   $('pairSubmit').onclick = () => openPublicTest(kind, { label: pair.input.label, data: pair.input.test });
   function delta(a, b) {
     const d = (b - a) * 100;
+    if (d && Math.abs(d) < 0.005) return '0.005%p 미만 ' + (d > 0 ? '증가' : '감소');
     return (d > 0 ? '+' : '') + d.toFixed(2) + '%p';
   }
   function pairResults() {
@@ -445,8 +471,8 @@ function createStudy() {
   function modelKey() {
     return kind === 'block' ? blockModelId : kind + '-' + trainingKey(config, kind);
   }
-  const current = () => (tab === 'pair' ? pair : race);
-  const version = type => (type === 'pair' ? modelKey() : 'linear-relu24-v1');
+  const current = () => (tab === 'pair' ? pair : raceChanged() ? null : race);
+  const version = type => (type === 'pair' ? modelKey() : 'linear-relu24-v2');
   function sharing() {
     const show = tab === 'race' || tab === 'pair';
     $('exchange').hidden = !show;
@@ -462,7 +488,7 @@ function createStudy() {
     $('readStudy').disabled = running || !!legacyRequest;
     $('replayBox').hidden = replay?.type !== tab;
     if (replay?.type !== tab) return;
-    const { result, matched, mixed } = replay;
+    const { result, matched, mixed, legacy } = replay;
     const { input, rows, samples } = result;
     $('replayTitle').textContent =
       (mixed ? '합성 모델 파일 · ' : '파일 · ') +
@@ -471,7 +497,8 @@ function createStudy() {
       (matched ? '36회 결과 일치' : '저장된 결과와 차이가 있습니다. 다시 계산한 수치를 표시합니다.') +
       ' · ' +
       (at + 1) +
-      '회차';
+      '회차' +
+      (legacy ? ' · 이전 방식으로 재현했습니다. 학습과 검증 그림이 겹칠 수 있습니다.' : '');
     $('replayImages').replaceChildren();
     $('replayImages').hidden = !samples;
     if (samples)
@@ -484,7 +511,7 @@ function createStudy() {
           title = i ? '은닉층 1개' : '선형';
         const score = r => r.rows[at][key].correct / (r.input.letters.length * 16);
         cards.push(studyCard(title, percent(score(result)), '손실 ' + rows[at][key].loss.toFixed(3)));
-        if (race) diff.push(title + ' ' + delta(score(race), score(result)));
+        if (current()) diff.push(title + ' ' + delta(score(race), score(result)));
       } else {
         const title = i ? 'B' : 'A',
           a = rows[at][i],
@@ -496,7 +523,8 @@ function createStudy() {
             scoreText(a.score) + ' → ' + scoreText(b.score),
           ),
         );
-        if (pair) diff.push(title + ' ' + delta(pair.rows[at][i + 2].score, b.score));
+        const reference = mixed ? mixed.rows[at][i + 2] : b;
+        if (pair) diff.push(title + ' ' + delta(pair.rows[at][i + 2].score, reference.score));
       }
     }
     $('replayResults').replaceChildren(...cards);
@@ -514,7 +542,7 @@ function createStudy() {
         }),
       );
       $('mixedDelta').textContent =
-        '학습 후 정답 점수 차이 (혼합 − 합성)　' +
+        '모델 차이 · 학습 후 정답 점수 (혼합 − 합성)　' +
         ['A', 'B']
           .map((name, i) => name + ' ' + delta(rows[at][i + 2].score, mixed.rows[at][i + 2].score))
           .join(' / ');
@@ -526,12 +554,14 @@ function createStudy() {
       ? '위에서 내 실험을 실행하면 차이를 비교할 수 있습니다.'
       : !same
         ? '같은 글자를 선택하면 차이를 비교할 수 있습니다.'
-        : '파일 − 내 실험 · ' +
+        : (mixed ? '필체 차이 · 혼합 모델끼리 비교 · ' : '') +
+          '파일 − 내 실험 · ' +
           (tab === 'race' ? '검증 정확도' : '학습 후 정답 점수') +
           ' · ' +
           diff.join(' / ');
   }
   $('saveStudy').onclick = () => {
+    if (!current()) return;
     const { input, rows } = current();
     const file = {
       format: 'parallax-study-v1',
@@ -547,13 +577,19 @@ function createStudy() {
     );
   };
   $('raceLink').onclick = async () => {
+    if (!race || running || raceChanged()) return;
+    const shared = race,
+      round = at;
+    const stillCurrent = () =>
+      tab === 'race' && race === shared && !raceChanged() && !running && at === round;
     const url = new URL(location.href);
     url.search = new URLSearchParams({ compare: race.input.letters, rng: race.input.seed, epoch: at + 1 });
     url.hash = kind === 'block' ? 'syllables' : kind === 'jamo' ? 'vol' : 'binary';
     try {
       await navigator.clipboard.writeText(url.href);
-      $('fileMessage').textContent = '구조 비교 재현 링크를 복사했습니다.';
+      if (stillCurrent()) $('fileMessage').textContent = '구조 비교 재현 링크를 복사했습니다.';
     } catch {
+      if (!stillCurrent()) return;
       const box = $('studyURL');
       box.value = url.href;
       box.hidden = false;
@@ -569,6 +605,7 @@ function createStudy() {
   function finishReplay(file, result, mixed) {
     replay = {
       type: file.type,
+      legacy: file.type === 'race' && file.version === 'linear-relu24-v1',
       matched: matchesExperiment(file.type, result.rows, file.scores),
       result,
       mixed,
@@ -623,7 +660,7 @@ function createStudy() {
         const { label, train, test } = f.input;
         return await replayLegacy(f, { kind, label, train, test });
       }
-      if (f.version !== version(tab)) {
+      if (f.version !== version(tab) && !(tab === 'race' && f.version === 'linear-relu24-v1')) {
         message.textContent = '모델 버전 또는 학습 설정이 달라요. 저장할 때와 같은 설정에서 열어 주세요.';
         return;
       }
@@ -661,7 +698,12 @@ function createStudy() {
     update();
   }
   menu.forEach(b => (b.onclick = () => choose(b.dataset.study)));
-  function render(epoch, image, name) {
+  function render(epoch, image, name, variant) {
+    transformed = variant;
+    if (at !== epoch) {
+      $('studyURL').hidden = true;
+      if (tab === 'race') $('fileMessage').textContent = '';
+    }
     at = epoch;
     if (image !== source) unit = null;
     source = image;
@@ -685,9 +727,10 @@ function createStudy() {
     if (input === 'corpus' || input === 'drawing' || input === 'errors') {
       choose('field');
       if (input === 'errors') {
-        $('realErrors').open = true;
+        corpus.errors.restore(new URLSearchParams(location.search));
         $('realErrors').querySelector('summary').scrollIntoView({ block: 'center' });
       }
+      if (input === 'corpus') $('realErrors').open = false;
       if (input === 'drawing') $('corpusSample').scrollIntoView({ block: 'center' });
       return;
     }
@@ -699,12 +742,13 @@ function createStudy() {
   return {
     render,
     launch,
+    syncErrors: corpus.errors.sync,
     close() {
       cancelLegacy();
       corpus.close();
       request?.abort();
       stats = request = null;
-      source = null;
+      source = transformed = null;
       maps = null;
       $('unitImage').replaceChildren();
       $('studyURL').hidden = true;

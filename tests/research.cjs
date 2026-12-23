@@ -11,8 +11,23 @@ const {
   experimentScores,
   matchesExperiment,
   trainComparison,
+  comparisonData,
   comparisonInput,
 } = require('../scripts/models.cjs');
+// 시드 22의 ㅣ는 v1에서 학습 11번째와 검증 29번째가 같은 픽셀이었다.
+const sample = { kind: 'jamo', letters: 'ㅣㅡ', seed: 22 };
+const previous = comparisonData({ ...sample, legacy: true });
+assert.deepEqual(previous.train[10].x, previous.test[28].x);
+for (const options of [
+  sample,
+  { kind: 'block', letters: '한글', seed: 42 },
+  { kind: 'binary', letters: 'ㅁㅇ', seed: 0 },
+]) {
+  const { train, test } = comparisonData(options);
+  assert.equal(train.length, 64);
+  assert.equal(test.length, 32);
+  assert.equal(new Set([...train, ...test].map(r => r.x.join(','))).size, 96);
+}
 const atlas = blockAtlas();
 const alphabet = [],
   shapes = [];

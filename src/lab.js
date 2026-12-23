@@ -7,6 +7,10 @@ function setupAnalysis() {
   let study;
   function launchStudy(input) {
     $('openAnalysis').click();
+    if (input === 'errors') {
+      at = readAddress(location).epoch;
+      $('analysisEpoch').value = at + 1;
+    }
     show('study');
     study.launch(input);
   }
@@ -128,10 +132,11 @@ function setupAnalysis() {
   }
   $('openScene').onclick = () => go(at);
   // 목록의 첫 오답은 미리보기다. 직접 이동하거나 히트맵 보기를 눌렀을 때만 대상을 바꾼다.
-  let heatIndex, pickedCell;
+  let heatIndex, pickedCell, transformed;
   function heatSource(index) {
     if (heatIndex === index) return;
     heatIndex = index;
+    transformed = null;
     pickedCell = null;
     useHandwriting = index === null && !sampleName;
     source = index === null ? ink : sample(index);
@@ -233,7 +238,8 @@ function setupAnalysis() {
     const predict = x => coach.predictAt(taskKind(), x, at, useHandwriting);
     const pixels = transformInk(source, shape);
     const baseline = predict(pixels);
-    const original = Object.values(shape).some(Boolean) ? predict(source) : baseline;
+    transformed = Object.values(shape).some(Boolean) ? pixels : null;
+    const original = transformed ? predict(source) : baseline;
     paint($('beforeInk'), source, [], null, 1);
     paint($('afterInk'), pixels, [], null, 1);
     const area = $('heatMaps');
@@ -693,7 +699,7 @@ function setupAnalysis() {
     if (panel === 'effects') effects();
     if (panel === 'study') {
       study ??= createStudy();
-      study.render(at, source, sourceName);
+      study.render(at, source, sourceName, transformed);
     }
   }
   function show(next) {
@@ -713,8 +719,10 @@ function setupAnalysis() {
       $('analysisRound').textContent = at + 1 + '회차';
       scoreTests(true);
     } else update();
+    if (panel === 'study') study.syncErrors();
   };
   modal.onclose = () => {
+    if (modal.open) return;
     study?.close();
     clearTimeout(timer);
     evaluation = null;

@@ -18,8 +18,7 @@ function inspectLayer(task, image, at, layer) {
   });
 }
 
-// 두 구조에 매 회차 같은 미니배치를 제공한다. 검증용 그림은 학습 배열에 넣지 않는다.
-function trainComparison({ kind, letters, seed }, emit) {
+function comparisonData({ kind, letters, seed, legacy = false }) {
   let state = seed;
   function random() {
     state = (Math.imul(1664525, state) + 1013904223) >>> 0;
@@ -27,24 +26,37 @@ function trainComparison({ kind, letters, seed }, emit) {
   }
   const jamo = createJamo(rasterInk),
     blocks = createBlocks(jamo, rasterInk);
-  const k = letters.length,
-    n = kind === 'block' ? 576 : 400;
+  const k = letters.length;
   const used = new Set();
-  function batch(count) {
-    return Array.from({ length: count * k }, (_, i) => {
-      const target = i % k,
-        label = letters[target];
+  const images = new Set();
+  function nextImage(label) {
+    for (let tries = 0; tries < 256; tries++) {
       let variant;
       if (kind === 'block') {
-        do {
-          variant = 1 + Math.floor(random() * 1000000);
-        } while (used.has(variant));
+        variant = 1 + Math.floor(random() * 1000000);
+        if (used.has(variant)) continue;
         used.add(variant);
       }
       const x =
         kind === 'block'
           ? blocks.image(blocks.index(label), variant)
           : jamo.example(jamo.labels.indexOf(label), random);
+      // v1 파일은 당시 난수 소비 순서까지 보존한다.
+      if (legacy) return x;
+      // rasterInk의 픽셀은 각각 3×3 또는 5×5 부표본의 점유율이다.
+      const levels = kind === 'block' ? 9 : 25;
+      const key = String.fromCharCode(...Uint8Array.from(x, v => Math.round(v * levels)));
+      if (images.has(key)) continue;
+      images.add(key);
+      return x;
+    }
+    throw Error('서로 다른 그림을 충분히 만들지 못했습니다.');
+  }
+  function batch(count) {
+    return Array.from({ length: count * k }, (_, i) => {
+      const target = i % k,
+        label = letters[target];
+      const x = nextImage(label);
       const points = [];
       x.forEach((v, p) => {
         if (v) points.push(p);
@@ -52,8 +64,14 @@ function trainComparison({ kind, letters, seed }, emit) {
       return { x, points, target };
     });
   }
-  const train = batch(32),
-    test = batch(16);
+  return { train: batch(32), test: batch(16), random };
+}
+
+// 두 구조에 매 회차 같은 미니배치를 제공한다.
+function trainComparison(input, emit) {
+  const { train, test, random } = comparisonData(input);
+  const k = input.letters.length,
+    n = input.kind === 'block' ? 576 : 400;
   function model(h) {
     const init = (len, scale) => Float64Array.from({ length: len }, () => scale * (random() - 0.5));
     const width = h || k;

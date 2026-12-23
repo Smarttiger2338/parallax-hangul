@@ -663,6 +663,7 @@
                     <option value="weak">둘 다 60% 미만</option>
                   </select>
                 </div>
+                <button class="border" id="errorUnfilter" hidden>60% 조건 해제</button>
                 <table class="corpusTable">
                   <caption id="rankScope" aria-live="polite"></caption>
                   <thead>
@@ -713,8 +714,12 @@
                   <p id="matrixNote"></p>
                   <table id="errorMatrix" aria-label="자주 틀린 정답과 판정별 오답 수"></table>
                   <p id="errorPairs"></p>
-                  <button class="action border" id="matrixSave">전체 판정 쌍 저장 · CSV</button>
+                  <button class="action" id="matrixFiltered">현재 조건 오답 저장 · CSV</button>
                 </div>
+                <button class="action border" id="matrixSave">전체 520자 판정 쌍 저장 · CSV</button>
+                <button class="action border" id="errorShare">오답 분석 링크 복사</button>
+                <input type="text" aria-label="오답 분석 링크" id="errorURL" readonly hidden />
+                <p id="errorShareNote" role="status"></p>
               </div>
             </details>
             <div class="studyBox" id="corpusSample">
@@ -722,6 +727,13 @@
                 <div id="corpusImage"></div>
                 <b id="corpusName"></b><button class="border" id="corpusDraw">직접 그리기</button>
               </div>
+              <label class="labLine" id="corpusVariant" hidden
+                >비교할 입력
+                <select id="corpusInput">
+                  <option value="changed">히트맵 변형본</option>
+                  <option value="original">원본</option>
+                </select>
+              </label>
               <p>
                 현재 글씨를 세 조건의 A와 B로 읽습니다. 1위 글자와 점수는 개인·공동 학습 보정 전의 값입니다.
               </p>
@@ -788,7 +800,7 @@
           <h3>은닉층이 하나 더 있으면 달라질까?</h3>
           <p>
             별도 모델 두 개를 브라우저에서 학습합니다. 글자마다 합성 그림 32장으로 학습하고 다른 16장으로
-            검증합니다. 자료와 순서, 학습률은 같습니다.
+            검증합니다. 픽셀이 같은 그림은 다시 만듭니다. 자료와 순서, 학습률은 같습니다.
           </p>
           <form class="labLine" id="raceForm">
             <label

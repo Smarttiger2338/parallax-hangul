@@ -151,6 +151,10 @@ async function checkExports() {
     "pngCaption({community_status:'stale',community_synced_at:'2026-12-21T00:50:00.000Z',source:'handwriting'},'임시 판정')",
   );
   assert.match(lines.join(' '), /이전 자료.*2026-12-21T00:50:00.000Z.*임시 판정/);
+  const disabled = run(
+    "pngCaption({community_status:'off',community_connection:'offline',source:'handwriting'},'')",
+  );
+  assert.match(disabled.join(' '), /미적용.*꺼짐.*연결 실패/);
   console.log('링크의 모드별 표본 번호와 CSV 실험 조건 확인');
 }
 checkExports().catch(error => {

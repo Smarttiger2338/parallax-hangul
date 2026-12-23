@@ -744,7 +744,7 @@ function createCoach({ tasks, redraw, format, custom }) {
     classify,
     draftAnswer,
     metadata(kind) {
-      const { enabled, shared, revision, status, syncedAt } = community.snapshot(kind);
+      const { enabled, shared, revision, status, connection, syncedAt } = community.snapshot(kind);
       const state = cache.get(kind);
       const personal = state?.failed || state?.job ? 0 : (state?.adapter.count ?? 0);
       const common = shared?.count ?? 0;
@@ -756,6 +756,7 @@ function createCoach({ tasks, redraw, format, custom }) {
         community_count: common,
         community_revision: revision,
         community_status: status,
+        community_connection: connection,
         community_synced_at: syncedAt,
       };
     },

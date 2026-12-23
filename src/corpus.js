@@ -8,6 +8,8 @@ function createCorpusComparison(jump) {
   const errors = createSeriAnalysis();
   let at = 35,
     source,
+    original,
+    transformed,
     active;
   const group = () => $('seriGroup').value;
   const count = () => corpusResults.counts[group()];
@@ -189,33 +191,43 @@ function createCorpusComparison(jump) {
       }
     }
   };
+  function selectImage() {
+    source = transformed && $('corpusInput').value === 'changed' ? transformed : original;
+    $('corpusImage').replaceChildren(...(source ? [lessonPreview(source)] : []));
+    showAnswers();
+  }
+  $('corpusInput').onchange = selectImage;
   $('corpusDraw').onclick = () => {
     $('analysis').close();
     chooseView('write');
   };
   return {
+    errors,
     async synthetic(signal, progress) {
       active?.abort();
       const checkpoints = await getWeights('block', signal, progress);
       signal.throwIfAborted();
       return createBlockAtlas(blocks, checkpoints);
     },
-    render(epoch, image, name) {
+    render(epoch, image, name, variant) {
       at = epoch;
       errors.render(at);
       summary();
-      if (source !== image) {
-        source = image;
-        $('corpusImage').replaceChildren(...(image ? [lessonPreview(image)] : []));
-      }
-      if (!active) describeDownload();
       $('corpusName').textContent = image ? name : '한 글자를 써 보세요';
-      showAnswers();
+      if (original !== image || transformed !== variant) {
+        original = image;
+        transformed = variant;
+        $('corpusVariant').hidden = !variant;
+        $('corpusInput').value = variant ? 'changed' : 'original';
+        selectImage();
+      } else showAnswers();
+      if (!active && weights.size !== alternatives.length) describeDownload();
     },
     close() {
       active?.abort();
       active = null;
-      source = null;
+      source = original = transformed = null;
+      $('corpusVariant').hidden = true;
       $('corpusLoad').textContent = '이 글씨로 비교';
       $('corpusProgress').textContent = '';
       $('corpusImage').replaceChildren();

@@ -859,6 +859,15 @@ function syncAddress(push = false, keepURL = false) {
   lastAddress = location.href;
 }
 
+// 회차를 움직이거나 검색할 때마다 뒤로 가기 항목이 늘어나지 않게 한다.
+function syncErrorAddress(url) {
+  if (location.protocol === 'file:' || location.href === url || lastAddress !== location.href) return;
+  const state = { ...history.state, url };
+  if (new URL(location.href).searchParams.get('study') === 'errors') history.replaceState(state, '', url);
+  else history.pushState(state, '', url);
+  lastAddress = location.href;
+}
+
 function chooseTask(all, syllables = false) {
   if (view && all === isMulticlass && syllables === blockMode) return;
   const url = location.href;
@@ -1045,7 +1054,7 @@ function pngCaption(context, note) {
   const experiment = blockMode ? '완성형 11,172자' : tasks[taskKind()].name + ' · ' + modeLabel();
   const applied = key =>
     context[key + '_applied'] ? '적용 ' + lessonCount(context[key + '_count']) : '미적용';
-  const status = {
+  const labels = {
     ok: '연결됨',
     off: '꺼짐',
     stale: '이전 자료',
@@ -1053,11 +1062,14 @@ function pngCaption(context, note) {
     local: '로컬',
     syncing: '동기화 중',
     pending: '확인 전',
-  }[context.community_status];
+  };
+  const status = labels[context.community_status];
+  const connection = labels[context.community_connection];
+  const extra = connection && connection !== status ? ' · ' + connection : '';
   return [
     experiment + ' · ' + context.model_version,
     '개인 학습 ' + applied('personal') + '  /  공동 학습 ' + applied('community'),
-    status && '공동 학습 ' + status + ' · 마지막 동기화 ' + (context.community_synced_at || '없음'),
+    status && '공동 학습 ' + status + extra + ' · 마지막 동기화 ' + (context.community_synced_at || '없음'),
     context.source === 'handwriting' ? note : '',
   ].filter(Boolean);
 }
@@ -1123,6 +1135,7 @@ function exportContext() {
           community_count: 0,
           community_revision: '',
           community_status: 'unused',
+          community_connection: 'unused',
           community_synced_at: '',
         };
   return {
