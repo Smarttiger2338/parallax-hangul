@@ -230,7 +230,10 @@ function planLessonMerge(stored, incoming, base = null, answers = null) {
       right = other.get(data);
     const options = answers?.get(data);
     if (options?.size > 1) {
-      conflicts.push({ data, left, right, options: [...options].filter(value => value !== left) });
+      const alternatives = new Set(options);
+      if (right || original.has(data)) alternatives.add(right);
+      alternatives.delete(left);
+      conflicts.push({ data, left, right, options: [...alternatives], multiple: true });
       continue;
     }
     if (left === right) {
@@ -268,22 +271,70 @@ function planLessonMerge(stored, incoming, base = null, answers = null) {
   return { conflicts, resolve };
 }
 
+// 원본 내용은 내려받을 때만 읽는다. 한 번에 여러 건을 보관해도 키가 겹치지 않는다.
+function archiveOriginal(key, raw) {
+  let stamp = Date.now();
+  const prefix = key + '.original.';
+  while (localStorage.getItem(prefix + stamp) !== null) stamp++;
+  localStorage.setItem(prefix + stamp, raw);
+}
+
+function originalPicker(key, select, button, pending, save, error) {
+  const prefix = key + '.original.';
+  const items = pending.map((raw, i) => ({
+    id: 'pending-' + i,
+    label: '보관 전 원본 ' + (i + 1),
+    read: () => raw,
+  }));
+  try {
+    const dates = Object.keys(localStorage)
+      .filter(k => k.startsWith(prefix))
+      .map(k => k.slice(prefix.length))
+      .filter(s => /^\d+$/.test(s))
+      .sort((a, b) => b - a);
+    for (const stamp of dates) {
+      const date = new Date(Number(stamp));
+      const label = date.toLocaleString('ko-KR') + '.' + String(date.getMilliseconds()).padStart(3, '0');
+      items.push({ id: stamp, label, read: () => localStorage.getItem(prefix + stamp) });
+    }
+  } catch {
+    // 저장 권한을 잃어도 현재 탭의 원본은 받을 수 있다.
+  }
+  const previous = select.value;
+  select.replaceChildren(...items.map(item => new Option(item.label, item.id)));
+  select.hidden = button.hidden = !items.length;
+  select.value = items.find(item => item.id === previous)?.id ?? items[0]?.id ?? '';
+  button.onclick = () => {
+    const item = items.find(item => item.id === select.value);
+    try {
+      const raw = item?.read();
+      if (typeof raw === 'string') return save(raw, item.id);
+    } catch {}
+    error('보관한 원본을 읽지 못했습니다.');
+  };
+}
+
 // 탭 간 삭제 충돌과 백업 안의 여러 정답을 같은 선택 화면에서 처리한다.
 function chooseRecords(plan, adapter, type, apply) {
   const fromTab = type === 'tab';
+  const stored = type === 'stored';
   const get = id => document.getElementById(id);
   const merge = get('mergeDialog');
   const choices = new Map();
   if (!fromTab && !plan.conflicts.length) return apply(plan.resolve(choices));
   const list = get('mergeChoices');
   list.replaceChildren();
-  get('mergeTitle').textContent = type === 'evaluation' ? '평가 기록 합치기' : '학습 기록 합치기';
+  get('mergeTitle').textContent = stored
+    ? '저장된 정답 선택'
+    : type === 'evaluation'
+      ? '평가 기록 합치기'
+      : '학습 기록 합치기';
   get('mergeSummary').textContent =
     '선택 필요 ' + lessonCount(plan.conflicts.length) + ' · 같은 그림은 한 번만 저장합니다.';
   get('mergeNote').textContent = fromTab
     ? '다른 탭에서만 변경한 내용은 유지됩니다.'
     : '그림마다 사용할 정답을 골라 주세요.';
-  for (const { data, left, right, options = [right] } of plan.conflicts) {
+  for (const { data, left, right, multiple, options = [right] } of plan.conflicts) {
     const row = document.createElement('label');
     const select = document.createElement('select');
     select.required = true;
@@ -291,7 +342,10 @@ function chooseRecords(plan, adapter, type, apply) {
     select.append(new Option('선택하세요', ''));
     if (left || fromTab) select.append(new Option('기존 · ' + (left || '삭제 유지'), 'left'));
     options.forEach(value => {
-      const name = (fromTab ? '이 탭' : '백업') + ' · ' + (value || '삭제');
+      const name =
+        (stored || (fromTab && multiple && value !== right) ? '저장된 정답' : fromTab ? '이 탭' : '백업') +
+        ' · ' +
+        (value || '삭제');
       select.append(new Option(name, value || 'delete'));
     });
     select.onchange = () => {

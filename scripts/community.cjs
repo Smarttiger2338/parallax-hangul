@@ -16,7 +16,8 @@ function classifier(kind) {
 
 function select(kind, items) {
   const adapter = createFeedback(kind, labels[kind]);
-  const byImage = new Map();
+  const candidates = [],
+    answers = new Map();
   for (const row of items) {
     if (row.kind !== kind || !labels[kind].includes(row.label)) continue;
     let x;
@@ -26,17 +27,20 @@ function select(kind, items) {
       continue;
     }
     if (btoa(atob(row.data)) !== row.data || !validShape(kind, x)) continue;
-    const old = byImage.get(row.data);
-    if (!old) byImage.set(row.data, row);
-    else if (old.label !== row.label) old.conflict = true;
+    candidates.push(row);
+    if (!answers.has(row.data)) answers.set(row.data, row.label);
+    else if (answers.get(row.data) !== row.label) answers.set(row.data, null);
   }
   const perUser = new Map(),
     perLabel = new Map(),
     chosen = [];
-  for (const row of byImage.values()) {
+  // 최신 제출자가 한도에 걸리면 같은 그림을 낸 다음 계정도 확인한다.
+  for (const row of candidates) {
+    if (answers.get(row.data) !== row.label) continue;
     const n = perUser.get(row.author) || 0,
       m = perLabel.get(row.label) || 0;
-    if (row.conflict || n >= 32 || m >= (kind === 'binary' ? 128 : 16)) continue;
+    if (n >= 32 || m >= (kind === 'binary' ? 128 : 16)) continue;
+    answers.delete(row.data);
     chosen.push(row);
     perUser.set(row.author, n + 1);
     perLabel.set(row.label, m + 1);

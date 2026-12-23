@@ -33,7 +33,9 @@ function page(url) {
       getElementById: get,
       querySelector: element,
       querySelectorAll: () => [],
-      addEventListener() {},
+      addEventListener(name, handler) {
+        context[name] = handler;
+      },
     },
     scoreText: String,
     binaryLabel: p => (p >= 0.5 ? 'ㅇ' : 'ㅁ'),
@@ -264,6 +266,69 @@ async function checkModeRestore() {
   console.log('완성형 실패 시 자모로 전환, 모드별 회차·설정 복원과 단일 불일치 탐색 확인');
 }
 checkModeRestore().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
+
+{
+  const { run, get, context } = page('#draw');
+  let undone = 0;
+  run('view={};writing=true;');
+  context.document.querySelector = selector => (selector === 'main' ? {} : null);
+  get('undo').click = () => undone++;
+  const send = (target, flags) =>
+    context.keydown({
+      key: 'z',
+      preventDefault() {},
+      target: { matches: s => s.split(',').includes(target) },
+      ...flags,
+    });
+  send('button', { ctrlKey: true });
+  send('canvas', { metaKey: true });
+  send('input', { metaKey: true });
+  send('canvas', { ctrlKey: true, shiftKey: true });
+  send('canvas', { ctrlKey: true, isComposing: true });
+  assert.equal(undone, 2);
+}
+
+async function checkFailedSwitch(retry) {
+  const { run, get, context } = page('?epoch=17&id=556#binary');
+  const before = context.location.href,
+    stack = [];
+  context.URL = URL;
+  context.history = {
+    replaceState(state, _, url) {
+      this.state = structuredClone(state);
+      context.location = new URL(url);
+    },
+    pushState(state, _, url) {
+      stack.push(this.state);
+      this.replaceState(state, '', url);
+    },
+  };
+  const modal = get('loadError');
+  modal.close = () => (modal.open = false);
+  modal.showModal = () => (modal.open = true);
+  context.loadCheckpoints = async () => {
+    throw Error('offline');
+  };
+  run(`
+    view={};glyph=556;navigation=Promise.resolve();syncAddress(false,true);
+    train=async()=>{view={};glyph=0;};setView=()=>{view={level:0};glyph=0;};
+  `);
+  get('syllables').onclick();
+  await run('navigation');
+  assert.equal(modal.open, true);
+  assert.equal(stack.length, 0);
+  run('prepareBlocks=async()=>true;');
+  get(retry ? 'retry' : 'fallback').onclick();
+  await run('navigation');
+  assert.equal(stack.length, 1);
+  assert.equal(stack[0].url, before);
+  assert.equal(stack[0].parallax.id, 556);
+  assert.equal(context.location.hash, retry ? '#syllables' : '#vol');
+}
+Promise.all([true, false].map(checkFailedSwitch)).catch(error => {
   console.error(error);
   process.exitCode = 1;
 });

@@ -14,6 +14,7 @@ function open(raw) {
   const nodes = new Map([...html.matchAll(/\sid="([^"]+)"/g)].map(([, id]) => [id, {}]));
   const get = id => nodes.get(id);
   const data = new Map(raw === undefined ? [] : [[key, raw]]);
+  const downloads = [];
   const localStorage = {
     getItem: k => data.get(k) ?? null,
     setItem(k, value) {
@@ -22,6 +23,10 @@ function open(raw) {
     },
     removeItem: k => data.delete(k),
   };
+  const storage = new Proxy(localStorage, {
+    ownKeys: () => [...data.keys()],
+    getOwnPropertyDescriptor: () => ({ configurable: true, enumerable: true }),
+  });
   const events = {};
   const element = () => ({
     children: [],
@@ -29,11 +34,12 @@ function open(raw) {
       this.children.push(...items);
     },
     setAttribute() {},
-    replaceChildren() {
-      this.children = [];
+    replaceChildren(...items) {
+      this.children = items;
     },
   });
   Object.assign(get('mergeChoices'), element());
+  Object.assign(get('originalList'), element());
   get('mergeDialog').close = () => {
     get('mergeDialog').open = false;
   };
@@ -60,11 +66,18 @@ function open(raw) {
     },
     normalizeRecords,
     planLessonMerge,
-    Option: class {},
+    Option: class {
+      constructor(label, value) {
+        this.label = label;
+        this.value = value;
+      }
+    },
     lessonPreview: () => ({}),
     atob,
     btoa,
-    localStorage,
+    localStorage: storage,
+    Blob,
+    download: blob => downloads.push(blob),
     createFeedback,
     document: { getElementById: get, createElement: element },
     window: {
@@ -97,7 +110,7 @@ function open(raw) {
     get('teachForm').onsubmit({ preventDefault() {} });
   };
   redraw();
-  return { get, data, localStorage, redraw, teach, events, coach, learns: () => learns };
+  return { get, data, downloads, localStorage, redraw, teach, events, coach, learns: () => learns };
 }
 
 {
@@ -299,6 +312,65 @@ async function checkInterruptedEdit() {
   console.log('설정 변경 전 편집 저장과 손상 원본·다른 탭 충돌 복구 확인');
 }
 checkInterruptedEdit().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
+
+{
+  const other = x.slice();
+  other[11] = 1;
+  const second = { data: encoder.encode(other), label: 'ㅁ' };
+  const raw = JSON.stringify([sample, second, { data: sample.data.replace(/=+$/, ''), label: 'ㅁ' }]);
+  const { coach, get, teach, data } = open(raw);
+  assert.equal(coach.evaluation('binary').personalProblem, 'answers');
+  assert.equal(coach.count, 1);
+  assert.equal(get('teachNow').disabled, true);
+  teach();
+  assert.equal(data.get(key), raw);
+  get('manageLessons').onclick();
+  assert.equal(get('restore').disabled, true);
+  assert.equal(get('rawBackup').hidden, false);
+  get('resolveLessons').onclick();
+  assert.equal(get('mergeChoices').children.length, 1);
+  const select = get('mergeChoices').children[0].children[1];
+  assert.deepEqual(
+    select.children.map(o => o.value),
+    ['', 'ㅇ', 'ㅁ'],
+  );
+  assert.equal(data.get(key), raw);
+  select.value = 'ㅁ';
+  select.onchange();
+  get('mergeForm').onsubmit(submit);
+  assert.deepEqual(JSON.parse(data.get(key)), [{ ...sample, label: 'ㅁ' }, second]);
+  assert.equal(get('teachNow').disabled, false);
+  assert.equal(coach.count, 2);
+}
+
+async function checkOriginals() {
+  const { get, events, data, downloads } = open('broken A');
+  data.set(key, 'broken B');
+  events.storage({ key });
+  get('manageLessons').onclick();
+  const list = get('originalList');
+  for (const expected of [
+    ['broken A', 'broken B'],
+    ['broken B', 'broken A'],
+  ]) {
+    assert.equal(list.children.length, 2);
+    for (const [i, option] of list.children.entries()) {
+      list.value = option.value;
+      get('rawBackup').onclick();
+      assert.equal(await downloads.pop().text(), expected[i]);
+    }
+    if (expected[0] === 'broken A') {
+      get('recoverLessons').onclick();
+      get('recoverLessons').onclick();
+      get('manageLessons').onclick();
+    }
+  }
+  console.log('저장된 정답 충돌과 보관 날짜별 원본 다운로드 확인');
+}
+checkOriginals().catch(error => {
   console.error(error);
   process.exitCode = 1;
 });

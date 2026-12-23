@@ -713,9 +713,6 @@ dialog select {
   }
 }
 @media (max-width: 800px) {
-  #space {
-    touch-action: pan-y;
-  }
   #settings {
     font-size: 12px;
   }

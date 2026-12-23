@@ -140,3 +140,21 @@ checkEvaluationOrder().catch(error => {
   console.error(error);
   process.exitCode = 1;
 });
+
+{
+  const { select } = require('../scripts/community.cjs');
+  const rows = labels.jamo
+    .slice(0, 33)
+    .map((label, i) => parse(issue('jamo', jamo.example(i), label, 50 - i)));
+  const duplicate = { ...rows.at(-1), author: 11, number: 2 };
+  assert.equal(select('jamo', rows).length, 32);
+  const chosen = select('jamo', [...rows, duplicate, { ...duplicate, number: 1 }]);
+  assert.equal(chosen.length, 33);
+  assert.equal(chosen[0].number, 2);
+  assert.equal(select('jamo', [...rows, duplicate, { ...duplicate, number: 1, label: 'ㄱ' }]).length, 32);
+  assert.equal(
+    rows.some(row => row.conflict),
+    false,
+  );
+  console.log('계정 한도를 넘긴 중복 제출의 대체 후보와 정답 충돌 제외 확인');
+}

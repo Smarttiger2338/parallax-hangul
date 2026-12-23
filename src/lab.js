@@ -339,8 +339,7 @@ function setupAnalysis() {
         return;
       }
       if (recover) {
-        const archive = testKey() + '.original.' + Date.now();
-        localStorage.setItem(archive, storedTests);
+        archiveOriginal(testKey(), storedTests);
       }
       if (next.length) localStorage.setItem(testKey(), JSON.stringify(next));
       else localStorage.removeItem(testKey());
@@ -393,7 +392,7 @@ function setupAnalysis() {
     $('personalWarning').hidden = !issue;
     $('personalWarning').textContent = !issue
       ? ''
-      : (issue === 'corrupt' || issue === 'read'
+      : (issue === 'corrupt' || issue === 'read' || issue === 'answers'
           ? '개인 학습 기록을 모두 읽지 못해 학습한 글씨가 평가에 포함될 수 있습니다.'
           : '이 탭의 개인 학습 기록이 저장된 내용과 다릅니다.') +
         ' 내 학습 기록에서 확인할 때까지 임시 결과로 표시합니다.';
@@ -429,22 +428,17 @@ function setupAnalysis() {
       $('testRecoveryNote').textContent = '';
     }
     $('testRestore').disabled = !$('testRetry').hidden;
-    if (!damaged && $('testRetry').hidden) {
-      const prefix = testKey() + '.original.';
-      const key = Object.keys(localStorage)
-        .filter(k => k.startsWith(prefix))
-        .sort()
-        .at(-1);
-      if (key) {
-        $('testArchive').hidden = false;
-        $('testArchive').onclick = () => {
-          try {
-            const raw = localStorage.getItem(key);
-            if (raw !== null) return rawDownload(raw);
-          } catch {}
-          message('보관한 원본을 읽지 못했습니다.');
-        };
-      }
+    $('testOriginalList').hidden = true;
+    if ($('testRetry').hidden) {
+      originalPicker(
+        testKey(),
+        $('testOriginalList'),
+        $('testArchive'),
+        [],
+        (raw, stamp) =>
+          download(new Blob([raw], { type: 'text/plain' }), taskKind() + '-evaluation-' + stamp + '.txt'),
+        message,
+      );
     }
     if (waiting) $('addTest').hidden = true;
     const n = evaluation.n;

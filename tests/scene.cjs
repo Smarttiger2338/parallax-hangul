@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 // 실제 단면의 좌표 변환과 클릭 판정을 함께 검사한다.
-let frame, saved, selected, resize;
+let frame, saved, selected, resize, volume;
 const screen = { innerWidth: 1280 };
 const context = new Proxy(
   {
@@ -37,7 +37,11 @@ const create = vm.runInNewContext(fs.readFileSync('src/scene.js', 'utf8') + '\nc
   requestAnimationFrame: callback => {
     frame = callback;
   },
-  renderAtlas(view, { mapBox, hits }) {
+  renderAtlas(view, { mapBox, hits, zoom, rot }) {
+    if (!mapBox) {
+      volume = { zoom, rot };
+      return;
+    }
     for (const [i, percent] of [0.25, 0.75].entries()) {
       const x = mapBox.x + mapBox.w * percent;
       const y = mapBox.y + mapBox.h * percent;
@@ -64,6 +68,7 @@ scene.scaleMap(1.5);
 assert.equal(saved.scale, 2.25);
 const center = { clientX: 217 + (950 - 217) / 2, clientY: 78 + (600 - 78 - 77) / 2 };
 function click(point, expected) {
+  point = { ...point, pointerId: 1, button: 0 };
   frame(0);
   selected = null;
   canvas.onpointerdown(point);
@@ -96,3 +101,52 @@ click(center, 1);
 scene.scaleMap(0);
 assert.equal(saved.scale, 1);
 console.log('확대, 선택 글자 이동, 단면 위치 복원과 클릭 좌표 확인');
+
+const touch = (pointerId, dx) => ({
+  ...center,
+  clientX: center.clientX + dx,
+  button: 0,
+  pointerId,
+  pointerType: 'touch',
+});
+canvas.style = {};
+selected = null;
+canvas.onpointerdown(touch(1, -60));
+canvas.onpointerdown(touch(2, 60));
+canvas.onpointermove(touch(3, 300));
+assert.equal(scene.mapState().scale, 1);
+canvas.onpointermove(touch(1, -120));
+canvas.onpointermove(touch(2, 120));
+assert.equal(scene.mapState().scale, 2);
+assert.equal(scene.mapState().x, -0.5);
+canvas.onpointerup(touch(2, 120));
+canvas.onlostpointercapture(touch(2, 120));
+canvas.onpointermove(touch(1, -119));
+assert.ok(Math.abs((scene.mapState().x + 0.5) * (950 - 217) - 1) < 1e-6);
+canvas.onpointercancel(touch(1, -119));
+assert.deepEqual(saved, scene.mapState());
+assert.equal(selected, null);
+canvas.onpointerdown(touch(4, 0));
+canvas.onlostpointercapture(touch(4, 0));
+canvas.onpointermove(touch(4, 100));
+assert.deepEqual(saved, scene.mapState());
+canvas.onpointerdown({ ...touch(5, 0), button: 2 });
+canvas.onpointerup(touch(5, 0));
+assert.equal(selected, null);
+console.log('단면 두 손가락 확대, 한 손가락 이동, 포인터 취소 처리 확인');
+
+scene.view(false, view);
+frame(0);
+const originalRotation = volume.rot;
+canvas.onpointerdown(touch(1, -40));
+canvas.onpointerdown(touch(2, 40));
+canvas.onpointermove(touch(1, -120));
+frame(0);
+assert.equal(volume.zoom, 2);
+assert.equal(volume.rot, originalRotation);
+canvas.onpointerup(touch(1, -120));
+canvas.onpointermove(touch(2, 41));
+frame(0);
+assert.ok(Math.abs(volume.rot - originalRotation - 0.009) < 1e-6);
+canvas.onpointerup(touch(2, 41));
+assert.equal(selected, null);

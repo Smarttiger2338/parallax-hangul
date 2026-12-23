@@ -814,16 +814,26 @@ document.addEventListener('keydown', ev => {
   if (
     document.querySelector('dialog[open]') ||
     document.querySelector('main').inert ||
-    ev.target.matches('input,select,button') ||
+    ev.defaultPrevented ||
+    ev.isComposing ||
+    ev.target.matches('input,select,textarea') ||
+    ev.target.isContentEditable ||
     !view
   )
     return;
-  if (writing && !tracking && (ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z') {
+  if (
+    writing &&
+    !tracking &&
+    !ev.shiftKey &&
+    !ev.altKey &&
+    (ev.ctrlKey || ev.metaKey) &&
+    ev.key.toLowerCase() === 'z'
+  ) {
     ev.preventDefault();
     $('undo').click();
     return;
   }
-  if (ev.defaultPrevented) return;
+  if (ev.target.matches('button')) return;
   if (ev.key === 'ArrowLeft') select(Math.max(0, epoch - 1), glyph);
   if (ev.key === 'ArrowRight') select(Math.min(35, epoch + 1), glyph);
   if (ev.key === ' ') {
@@ -1171,7 +1181,8 @@ function resumeLoading(fallback) {
     fallback && mode === 'trace' ? 'write' : mode,
     fallback ? null : target,
   ).then(() => {
-    if (url === location.href) syncAddress();
+    // 모드 버튼으로 시작한 이동만 새 항목으로 남긴다. 첫 로딩과 뒤로 가기는 현재 항목을 복구한다.
+    if (url === location.href) syncAddress(!target);
   });
 }
 $('retry').onclick = () => resumeLoading(false);

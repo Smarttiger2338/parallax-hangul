@@ -109,6 +109,7 @@ function createPad(canvas, onInput, onStart) {
   canvas.onpointerdown = ev => {
     if (pointer !== null || ev.button !== 0) return;
     ev.preventDefault();
+    canvas.focus({ preventScroll: true });
     example = null;
     pointer = ev.pointerId;
     canvas.setPointerCapture(pointer);

@@ -1,7 +1,7 @@
 name: 공동 학습 및 사이트 배포
 run-name: >-
   ${{ github.event_name == 'pull_request' && '변경 사항 테스트'
-      || github.event_name == 'issues' && format('손글씨 제출 #{0} 반영', github.event.issue.number)
+      || github.event_name == 'issues' && format('이슈 #{0} 공동 학습 대상 확인', github.event.issue.number)
       || github.event_name == 'workflow_dispatch' && '사이트 수동 배포'
       || '사이트 변경 사항 배포' }}
 on:
@@ -14,10 +14,22 @@ on:
   workflow_dispatch:
 permissions: {}
 concurrency:
-  group: parallax-pages-${{ github.event.pull_request.number || 'main' }}
+  # 일반 이슈가 대기 중인 배포를 밀어내지 않도록 별도 그룹에 둔다.
+  group: >-
+    parallax-pages-${{ github.event.pull_request.number ||
+      (github.event_name == 'issues' && !(
+        (startsWith(github.event.issue.title, '[PARALLAX] ') || startsWith(github.event.changes.title.from, '[PARALLAX] ')) &&
+        (contains(github.event.issue.body, 'parallax-v1 ') || contains(github.event.changes.body.from, 'parallax-v1 '))
+      ) && 'other-issues') || 'main' }}
   cancel-in-progress: false
 jobs:
   verify:
+    # 제목이나 본문을 수정해 제출을 철회한 경우도 다시 집계한다.
+    if: >-
+      github.event_name != 'issues' || (
+        (startsWith(github.event.issue.title, '[PARALLAX] ') || startsWith(github.event.changes.title.from, '[PARALLAX] ')) &&
+        (contains(github.event.issue.body, 'parallax-v1 ') || contains(github.event.changes.body.from, 'parallax-v1 '))
+      )
     name: 판정 및 학습 테스트
     runs-on: ubuntu-latest
     permissions:

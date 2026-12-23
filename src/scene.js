@@ -430,16 +430,58 @@ function createScene(canvas, choose, filter, saveMap) {
       y: mapBox.y + map.y + (hit.y - mapBox.y) * map.scale,
     };
   }
+  const contacts = new Map();
+  function beginGesture(moved) {
+    const [first, second] = contacts.values();
+    if (!first) {
+      drag = null;
+      return;
+    }
+    const { clientX: x, clientY: y } = first;
+    drag = { x, y, rot, tilt, mx: map.x, my: map.y, moved };
+    if (second) {
+      drag.distance = Math.max(1, Math.hypot(x - second.clientX, y - second.clientY));
+      drag.scale = flat ? map.scale : zoom;
+      drag.x = (x + second.clientX) / 2;
+      drag.y = (y + second.clientY) / 2;
+    }
+  }
   canvas.onpointerdown = ev => {
+    if (ev.button !== 0 || contacts.size >= 2) return;
+    if (
+      contacts.size &&
+      (ev.pointerType !== 'touch' || contacts.values().next().value.pointerType !== 'touch')
+    )
+      return;
     canvas.setPointerCapture(ev.pointerId);
+    contacts.set(ev.pointerId, ev);
     hover = null;
     dirty = true;
-    drag = { x: ev.clientX, y: ev.clientY, rot, tilt, mx: map.x, my: map.y, moved: false };
+    beginGesture(contacts.size > 1);
   };
   canvas.onpointermove = ev => {
     if (!drag) {
       hover = find(ev);
       canvas.style.cursor = hover ? 'pointer' : flat && map.scale === 1 ? 'default' : 'grab';
+      dirty = true;
+      return;
+    }
+    if (!contacts.has(ev.pointerId)) return;
+    contacts.set(ev.pointerId, ev);
+    if (contacts.size === 2) {
+      const [a, b] = contacts.values();
+      const ratio = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / drag.distance;
+      if (flat && mapBox) {
+        // 두 손가락 사이의 점이 확대 후에도 같은 위치에 오도록 맞춘다.
+        const rect = canvas.getBoundingClientRect();
+        const x = rect.left + mapBox.x,
+          y = rect.top + mapBox.y;
+        map.scale = Math.max(1, Math.min(6, drag.scale * ratio));
+        map.x = (a.clientX + b.clientX) / 2 - x - ((drag.x - x - drag.mx) * map.scale) / drag.scale;
+        map.y = (a.clientY + b.clientY) / 2 - y - ((drag.y - y - drag.my) * map.scale) / drag.scale;
+        clampMap();
+        updateMapTools();
+      } else if (!flat) zoom = Math.max(0.53, Math.min(3, drag.scale * ratio));
       dirty = true;
       return;
     }
@@ -458,25 +500,30 @@ function createScene(canvas, choose, filter, saveMap) {
       dirty = true;
     }
   };
-  canvas.onpointerup = ev => {
-    if (flat && drag?.moved) saveMap();
-    if (drag && !drag.moved) {
+  function endGesture(ev, tap) {
+    if (!contacts.delete(ev.pointerId)) return;
+    const selectPoint = tap && !drag.moved;
+    if (flat && drag.moved && !contacts.size) saveMap();
+    // 손가락을 하나 떼면 남은 손가락의 현재 좌표에서 이동을 이어 간다.
+    beginGesture(true);
+    if (selectPoint) {
       const p = find(ev);
       if (p?.filter != null) filter(p.filter);
       else if (p) choose(p.j, p.i ?? glyph);
     }
-    drag = null;
     hover = null;
     dirty = true;
-  };
+  }
+  canvas.onpointerup = ev => endGesture(ev, true);
+  canvas.onpointercancel = canvas.onlostpointercapture = ev => endGesture(ev, false);
   canvas.onpointerleave = () => {
     hover = null;
     dirty = true;
   };
-  canvas.onpointercancel = () => {
-    if (flat && drag?.moved) saveMap();
+  function cancelGesture() {
+    contacts.clear();
     drag = null;
-  };
+  }
   canvas.addEventListener(
     'wheel',
     ev => {
@@ -495,6 +542,7 @@ function createScene(canvas, choose, filter, saveMap) {
       mapBox &&
       !pendingMap &&
       (W !== canvas.clientWidth || H !== canvas.clientHeight);
+    if (W !== canvas.clientWidth || H !== canvas.clientHeight) cancelGesture();
     W = canvas.clientWidth;
     H = canvas.clientHeight;
     dpr = Math.min(2, devicePixelRatio || 1);
@@ -504,7 +552,6 @@ function createScene(canvas, choose, filter, saveMap) {
     hover = null;
     if (recenter && W && H) {
       // 가로·세로 전환 뒤 새 배치에서 선택한 점의 좌표를 다시 구한다.
-      drag = null;
       mapBox = null;
       centerSelection();
       saveMap();
@@ -543,6 +590,7 @@ function createScene(canvas, choose, filter, saveMap) {
     restoreMap,
     view(isFlat, data = null, drawing = null, keepScale = false) {
       const changed = flat !== isFlat || atlas !== data;
+      cancelGesture();
       trace = drawing;
       atlas = data;
       flat = isFlat;
@@ -558,6 +606,7 @@ function createScene(canvas, choose, filter, saveMap) {
       spin = on;
     },
     reset() {
+      cancelGesture();
       rot = -1.35;
       tilt = 0.44;
       zoom = 1;

@@ -579,3 +579,13 @@
 #lessonTools[inert] {
   opacity: 0.55;
 }
+
+.originalList {
+  width: 100%;
+  margin: 0 0 8px;
+  padding: 8px;
+  color: inherit;
+  background: #101b29;
+  border: 1px solid #394859;
+  border-radius: 6px;
+}
