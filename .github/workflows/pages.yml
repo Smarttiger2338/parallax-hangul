@@ -44,6 +44,11 @@ jobs:
           node-version: 22
       - name: 스크립트 문법과 모델 및 분석 기능 검증
         run: bash scripts/test.sh
+      - name: Chrome에서 손글씨 입력과 평가 기록 편집 확인
+        working-directory: tests/browser
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm test
   train:
     needs: verify
     name: 공동 학습 데이터 생성

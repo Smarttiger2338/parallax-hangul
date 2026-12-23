@@ -1,0 +1,10 @@
+{
+  "name": "parallax-browser-tests",
+  "private": true,
+  "scripts": {
+    "test": "node test.cjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.65.1"
+  }
+}

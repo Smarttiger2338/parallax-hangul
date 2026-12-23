@@ -14,4 +14,8 @@ parallax-*-original*.txt
 parallax-*-evaluation-*.txt
 parallax-*-lessons*.json
 parallax-*-evaluation*.json
+parallax-*-handwriting-*.png
+parallax-epoch-*.png
 _site/
+
+node_modules/

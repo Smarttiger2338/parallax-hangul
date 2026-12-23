@@ -73,7 +73,8 @@ function page(url) {
         community_revision: 'abcdef',
       }),
     }),
-    capture(blob) {
+    capture(blob, name) {
+      context.filename = name;
       context.file = blob;
     },
   });
@@ -359,6 +360,11 @@ async function checkSavedDrawing() {
   assert.match(rows[1], /0.25,0.75,ㅁ,ㅇ,1,before/);
   get('png').onclick();
   assert.equal(await context.file.text(), 'original');
+  assert.match(context.filename, /^binary-handwriting-drawing-17-\d{8}T\d{9}Z\.png$/);
+  assert.equal(context.filename, run('savedDrawing.filename'));
+  assert.match(run('tracking=true;pngName()'), /^binary-handwriting-3d-17-/);
+  assert.match(run("sampleName='한';blockMode=true;pngName()"), /^block-example-한-3d-17-/);
+  assert.match(run('writing=tracking=false;flat=true;pngName()'), /^block-validation-map-17-/);
   get('save').onclose();
   assert.equal(run('savedDrawing'), null);
 }

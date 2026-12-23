@@ -775,6 +775,17 @@ dialog select {
     linear-gradient(90deg, #8cb4c30e 1px, transparent 1px) 0 0 / 5% 5%,
     radial-gradient(ellipse, #14232f, #0a121d);
 }
+#shortStroke {
+  position: absolute;
+  inset: auto 8px 12px;
+  padding: 8px;
+  border-radius: 10px;
+  color: #ffdc9d;
+  background: #080e17ee;
+  font-size: 13px;
+  text-align: center;
+  pointer-events: none;
+}
 #prompt {
   position: absolute;
   inset: 0;

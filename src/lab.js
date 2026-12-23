@@ -174,8 +174,13 @@ function setupAnalysis() {
   }
   function heat() {
     clearTimeout(timer);
-    $('heatBody').hidden = !source;
-    $('heatDraw').hidden = !!source;
+    const restoring = useHandwriting && coach.restoring;
+    $('heatBody').hidden = !source || restoring;
+    $('heatDraw').hidden = !!source || restoring;
+    if (restoring) {
+      $('heatNote').textContent = '학습 기록 복원 중 · 복원이 끝나면 다시 계산합니다.';
+      return;
+    }
     if (!source) {
       $('heatNote').textContent = '입력판에 한 글자를 쓰면 두 모델의 히트맵을 볼 수 있습니다.';
       return;
@@ -201,6 +206,7 @@ function setupAnalysis() {
     });
     $('heatReadout').textContent = '점수 변화 계산 중';
     timer = setTimeout(() => {
+      if (useHandwriting && coach.restoring) return heat();
       const cells = occlusion(pixels, predict, baseline);
       const scale = Math.max(0.00001, ...cells.flatMap(c => [Math.abs(c.a), Math.abs(c.b)]));
       const n = Math.sqrt(cells.length);
@@ -463,7 +469,15 @@ function setupAnalysis() {
     }
     if (waiting) $('addTest').hidden = true;
     const n = evaluation.n;
-    const common = shared ? lessonCount(shared.count) : busy ? '확인 중' : error ? '연결 실패' : '미연결';
+    const common = shared
+      ? lessonCount(shared.count)
+      : busy
+        ? '확인 중'
+        : error
+          ? '연결 실패'
+          : models.local
+            ? '로컬'
+            : '미연결';
     $('testSummary').textContent =
       (issue || error ? '임시 결과 · ' : '') +
       '개인 ' +
@@ -490,8 +504,8 @@ function setupAnalysis() {
     };
     list.replaceChildren();
     let end = tests.length;
-    function more(count) {
-      const start = Math.max(0, end - count);
+    function more(limit) {
+      const start = Math.max(0, end - limit);
       while (end > start) {
         const i = --end;
         const { x, label, excluded, conflict } = evaluation.records[i];

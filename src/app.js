@@ -360,7 +360,8 @@ function rasterize() {
 function refreshInk() {
   experimentTime = new Date().toISOString();
   coach.visible(writing);
-  results = writing && view ? coach.classify(taskKind(), ink, sampleName) : null;
+  results = writing && view ? coach.classify(taskKind(), ink, sampleName, paths) : null;
+  $('shortStroke').hidden = !paths.length || !!ink;
   $('traceOpen').disabled = !results;
   $('trace').disabled = coach.restoring;
   $('trace').textContent = sampleName ? '예시 3D' : '손글씨 3D';
@@ -571,7 +572,10 @@ function currentView() {
 function updateSceneLabels(title) {
   const space = $('space');
   const hint = $('hint');
-  if (tracking) {
+  if (tracking && !results) {
+    space.setAttribute('aria-label', '학습 기록 복원 중');
+    hint.textContent = '복원이 끝나면 3D 궤적을 다시 그립니다.';
+  } else if (tracking) {
     space.setAttribute('aria-label', title + ' 입체 획과 두 모델의 회차별 1위 예측 점수');
     hint.textContent = '드래그로 회전 · 스크롤로 확대 · 점으로 회차 선택';
   } else if (blockMode) {
@@ -644,13 +648,14 @@ function setView(mode) {
   document.querySelector('main').classList.toggle('drawing', writing && !tracking);
   $('studio').hidden = !writing || tracking;
   for (const v of ['map', 'vol', 'write', 'trace']) $(v).setAttribute('aria-pressed', mode === v);
-  document.querySelector('.tools').hidden = flat || (writing && !tracking);
+  document.querySelector('.tools').hidden = flat || (writing && (!tracking || !results));
   $('mapTools').hidden = !flat;
   document.querySelector('main').classList.toggle('flat', flat);
   const title = inkTitle();
   $('traceTitle').textContent = title;
-  scene.view(flat, inAtlas() ? view : null, tracking && results ? inkTrace(paths, results, title) : null);
-  scene.spin(rotating && (!writing || tracking));
+  if (tracking && !results) scene.waitForTrace();
+  else scene.view(flat, inAtlas() ? view : null, tracking ? inkTrace(paths, results, title) : null);
+  scene.spin(rotating && (!writing || (tracking && !!results)));
   updateSceneLabels(title);
   updateChartLabels();
   updateBars();
@@ -884,6 +889,7 @@ $('export').onclick = () => {
     savedDrawing = {
       rows: results,
       context: exportContext(),
+      filename: pngName(),
       image: tracking ? scene.snapshot() : inkSnapshot(),
     };
     const title = inkTitle();
@@ -958,10 +964,15 @@ function inkSnapshot() {
   ctx.fillText('36회 중 ' + results.filter(r => r.diff).length + '회 불일치', 704, 542);
   return image;
 }
+function pngName() {
+  const type = writing ? (sampleName ? 'example-' + sampleName : 'handwriting') : 'validation';
+  const mode = flat ? 'map' : writing && !tracking ? 'drawing' : '3d';
+  const stamp = new Date().toISOString().replace(/[-:.]/g, '');
+  return [taskKind(), type, mode, epoch + 1, stamp].join('-') + '.png';
+}
 $('png').onclick = () => {
   if (writing && (!results || coach.restoring)) return;
-  const prefix = writing && sampleName ? 'example-' + sampleName + '-' : '';
-  const name = prefix + 'epoch-' + (epoch + 1) + '.png';
+  const name = savedDrawing?.filename ?? pngName();
   const image = savedDrawing?.image ?? (writing && !tracking ? inkSnapshot() : scene.snapshot());
   image.toBlob(blob => download(blob, name));
 };

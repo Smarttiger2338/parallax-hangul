@@ -158,3 +158,59 @@ checkEvaluationOrder().catch(error => {
   );
   console.log('계정 한도를 넘긴 중복 제출의 대체 후보와 정답 충돌 제외 확인');
 }
+
+async function checkLocal() {
+  const elements = {},
+    events = {};
+  const get = id => (elements[id] ??= {});
+  let attempts = 0,
+    available = false,
+    refresh;
+  const create = require('node:vm').runInNewContext(
+    fs.readFileSync('src/community.js', 'utf8') + '\ncreateCommunity;',
+    {
+      location: new URL('http://127.0.0.1:8796/'),
+      document: { getElementById: get, addEventListener() {} },
+      window: {
+        navigator: { onLine: true },
+        dispatchEvent() {},
+        addEventListener(k, f) {
+          events[k] = f;
+        },
+      },
+      createFeedback,
+      AbortSignal,
+      Event,
+      setInterval(fn) {
+        refresh = fn;
+      },
+      setTimeout() {
+        assert.fail('로컬 파일이 없을 때 재시도 예약');
+      },
+      lessonCount: String,
+      async fetch() {
+        attempts++;
+        return available ? { ok: true, json: () => empty } : { ok: false, status: 404 };
+      },
+    },
+  );
+  const api = create({ tasks: { binary: { labels: labels.binary }, jamo: { labels: labels.jamo } } });
+  api.select('binary');
+  await new Promise(setImmediate);
+  assert.equal(api.snapshot('binary').error, false);
+  assert.match(get('communityButton').textContent, /로컬/);
+  api.select('jamo');
+  api.snapshot('jamo', true);
+  refresh();
+  events.online();
+  assert.equal(attempts, 1);
+  available = true;
+  await get('syncCommunity').onclick();
+  assert.equal(attempts, 2);
+  assert.equal(api.snapshot('jamo').local, false);
+  assert.equal(api.snapshot('jamo').revision, empty.modes.jamo.revision);
+}
+checkLocal().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

@@ -1,14 +1,16 @@
 function createCommunity({ tasks, custom, changed, history }) {
   const get = id => document.getElementById(id);
   const remote = location.protocol === 'https:' || location.protocol === 'http:';
+  const loopback = /^(localhost|127(?:\.\d+){3}|\[::1\])$/.test(location.hostname);
   const states = new Map();
-  let current,
+  let localOnly = false,
+    current,
     visible = false,
     enabled = true;
 
   function buttonLabel({ busy, error, revision, adapter, progress }) {
     if (!enabled) return '꺼짐';
-    if (!remote) return '로컬';
+    if (!remote || localOnly) return '로컬';
     if (progress) return progress;
     if (busy && !revision) return '연결 중';
     if (error && !revision) return '재시도';
@@ -17,6 +19,7 @@ function createCommunity({ tasks, custom, changed, history }) {
 
   function statusMessage({ busy, error, revision, adapter, progress }) {
     if (!remote) return '공동 학습은 웹사이트에서 이용할 수 있습니다.';
+    if (localOnly) return '로컬에 공동 학습 자료가 없습니다. 자료를 추가한 뒤 새로고침하세요.';
     if (progress) return '공동 학습 적용 중 ' + progress;
     if (busy) return '최신 학습 결과 확인 중';
     if (error)
@@ -34,6 +37,7 @@ function createCommunity({ tasks, custom, changed, history }) {
     get('communityButton').textContent = '공동 학습  ' + buttonLabel(current) + '  ›';
     get('communityMode').textContent = tasks[kind].name + ' · ' + lessonCount(adapter.count);
     get('syncCommunity').disabled = busy || !remote;
+    get('applyCommunity').disabled = !remote || localOnly;
     get('communityStatus').textContent = statusMessage(current);
     if (!progressOnly && get('community').open) {
       const list = get('sharedSamples');
@@ -56,12 +60,13 @@ function createCommunity({ tasks, custom, changed, history }) {
       cache: 'no-store',
       signal: AbortSignal.timeout(20000),
     });
+    if (loopback && res.status === 404 && file.startsWith('index.json?')) return null;
     if (!res.ok) throw Error('Unavailable');
     return res.json();
   }
 
   async function sync(state, force = false) {
-    if (!state || !remote || state.busy) return;
+    if (!state || !remote || localOnly || state.busy) return;
     const interval = state.error ? 5000 : 120000;
     if (!force && state.last && Date.now() - state.last < interval) return;
     if (state.timer) clearTimeout(state.timer);
@@ -71,6 +76,11 @@ function createCommunity({ tasks, custom, changed, history }) {
     const { kind } = state;
     try {
       const index = await read('index.json?minute=' + Math.floor(Date.now() / 60000));
+      if (index === null && loopback && ![...states.values()].some(s => s.revision)) {
+        localOnly = true;
+        state.error = false;
+        return;
+      }
       const { revision, count } = index.modes[kind];
       if (
         index.version !== 1 ||
@@ -186,7 +196,10 @@ function createCommunity({ tasks, custom, changed, history }) {
     dialog('community');
     status();
   };
-  get('syncCommunity').onclick = () => sync(current, true);
+  get('syncCommunity').onclick = () => {
+    localOnly = false;
+    return sync(current, true);
+  };
   get('applyCommunity').onchange = ev => {
     enabled = ev.target.checked;
     status();
@@ -226,6 +239,7 @@ function createCommunity({ tasks, custom, changed, history }) {
         sync(state);
       }
       return {
+        local: !remote || localOnly,
         revision: state.revision || '',
         shared: state?.revision ? state.adapter : null,
         enabled,

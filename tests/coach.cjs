@@ -374,3 +374,27 @@ checkOriginals().catch(error => {
   console.error(error);
   process.exitCode = 1;
 });
+
+async function checkRestore() {
+  const { coach, events, data, redraw } = open();
+  const adapter = createFeedback('binary', labels);
+  const records = Array.from({ length: 12 }, (_, i) => {
+    const pixels = new Float64Array(400);
+    pixels[i] = 1;
+    return { data: adapter.encode(pixels), label: labels[i % 2] };
+  });
+  data.set(key, JSON.stringify(records));
+  events.storage({ key });
+  assert.equal(coach.restoring, true);
+  assert.equal(redraw(), null);
+  assert.equal(coach.predictAt('binary', x, 35, true), null);
+  assert.ok(coach.predictAt('binary', x, 35, false));
+  await new Promise(setImmediate);
+  assert.equal(coach.restoring, false);
+  assert.equal(coach.count, 12);
+  assert.ok(redraw());
+}
+checkRestore().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

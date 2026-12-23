@@ -35,6 +35,11 @@ if (fs.existsSync('.git')) {
     'lessons.json',
     'evaluation.json',
   ].map(n => 'parallax-block-' + n);
+  names.push(
+    'parallax-block-handwriting-drawing-36-20261221T120000000Z.png',
+    'parallax-jamo-handwriting-3d-1-20261221T120000000Z (1).png',
+    'parallax-epoch-17.png',
+  );
   assert.deepEqual(
     execFileSync('git', ['check-ignore', '--no-index', ...names], { encoding: 'utf8' })
       .trim()

@@ -169,3 +169,15 @@ canvas.onpointerup(touch(1, 0));
 assert.notEqual(scene.mapState().y, initialY);
 toggle.onclick();
 assert.equal(toggle.textContent, '화면 조작');
+
+let message;
+context.fillText = text => (message = text);
+scene.waitForTrace();
+assert.equal(canvas.inert, true);
+assert.equal(toggle.disabled, true);
+assert.equal(message, '학습 기록 복원 중');
+click(center, null);
+scene.view(false, view);
+frame(0);
+assert.equal(canvas.inert, false);
+assert.equal(toggle.disabled, false);

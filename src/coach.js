@@ -29,7 +29,6 @@ function createCoach({ tasks, redraw, format, custom }) {
 
   function clearReport() {
     previous = null;
-    input.value = '';
     status();
     get('lessonResult').hidden = true;
   }
@@ -259,9 +258,18 @@ function createCoach({ tasks, redraw, format, custom }) {
     else hint.textContent = '내 학습 기록은 이 브라우저에만 저장됩니다.';
   }
 
-  function classify(kind, x, example) {
+  // 획 배열은 예시를 보거나 이전 글씨로 돌아와도 유지된다. 입력값은 이 탭에서만 보관한다.
+  const answers = new WeakMap();
+  let draft;
+  function classify(kind, x, example, strokes) {
     active = true;
     if (current?.kind !== kind) clearReport();
+    const next = !example && strokes?.length ? strokes : null;
+    if (strokes && !strokes.length) answers.delete(strokes);
+    if (draft !== next || current?.kind !== kind) {
+      draft = next;
+      input.value = answers.get(draft)?.[kind] ?? '';
+    }
     current = stateFor(kind);
     image = x;
     isExample = !!example;
@@ -289,7 +297,13 @@ function createCoach({ tasks, redraw, format, custom }) {
       get('lesson' + key).textContent = summary(previous[epoch][key]) + ' → ' + summary(rows[epoch][key]);
     }
   }
-  input.oninput = () => status();
+  input.oninput = () => {
+    status();
+    if (!draft) return;
+    const labels = answers.get(draft) ?? {};
+    labels[current.kind] = input.value;
+    answers.set(draft, labels);
+  };
   get('teachForm').onsubmit = ev => {
     ev.preventDefault();
     if (!active || !rows || isExample || current.job || current.failed || current.problem === 'answers')
@@ -656,6 +670,7 @@ function createCoach({ tasks, redraw, format, custom }) {
     },
     predictAt(kind, x, at, handwritten) {
       if (handwritten && current?.kind === kind) {
+        if (current.job) return null;
         const { shared, enabled } = community.snapshot(kind);
         if (current.applied) return current.adapter.predict(x, enabled ? shared : null, at)[0];
         if (enabled && shared) return shared.predict(x, null, at)[0];

@@ -2,7 +2,8 @@
 // 두 경계선은 폭마다 ㅇ 점수가 0.5를 지나는 위치를 보간한 값이다.
 function createScene(canvas, choose, filter, saveMap) {
   let atlas = null,
-    trace = null;
+    trace = null,
+    waiting = false;
   const ctx = canvas.getContext('2d'),
     tau = 2 * Math.PI;
   const colors = ['#61ffe0', '#ff9068'],
@@ -321,10 +322,15 @@ function createScene(canvas, choose, filter, saveMap) {
   }
 
   function paint() {
-    if ((!frames.length && !atlas && !trace) || !W) return;
+    if (!W || (!waiting && !frames.length && !atlas && !trace)) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
     hits = [];
+    if (waiting) {
+      text('학습 기록 복원 중', W / 2, H / 2);
+      dirty = false;
+      return;
+    }
     if (flat) {
       mapBox = mapBounds();
       if (pendingMap) {
@@ -611,7 +617,16 @@ function createScene(canvas, choose, filter, saveMap) {
     },
     mapState,
     restoreMap,
+    waitForTrace() {
+      touchMode(false);
+      canvas.inert = toggle.disabled = waiting = true;
+      hover = trace = null;
+      hits = [];
+      dirty = true;
+      paint();
+    },
     view(isFlat, data = null, drawing = null, keepScale = false) {
+      canvas.inert = toggle.disabled = waiting = false;
       const changed = flat !== isFlat || atlas !== data;
       cancelGesture();
       trace = drawing;

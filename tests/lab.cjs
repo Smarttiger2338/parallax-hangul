@@ -84,7 +84,22 @@ for (const button of [tabs.get('heat'), $('openHeat')]) {
   $('returnSource').onclick();
   assert.match($('heatNote').textContent, /^결/);
 }
-console.log('두 히트맵 경로, 선택 칸, 처음 글자로 돌아가기 확인');
+{
+  const predict = context.coach.predictAt;
+  Object.assign(context, { writing: true, ink: blocks.image(0), inkTitle: () => '손글씨', sampleName: '' });
+  context.coach.restoring = true;
+  context.coach.predictAt = () => assert.fail('복원 중 이전 판정으로 히트맵 계산');
+  $('openAnalysis').onclick();
+  assert.equal($('heatBody').hidden, true);
+  assert.match($('heatNote').textContent, /복원 중/);
+  context.coach.restoring = false;
+  context.coach.predictAt = predict;
+  tabs.get('heat').onclick();
+  assert.equal($('heatBody').hidden, false);
+  assert.match($('heatReadout').textContent, /최대/);
+  context.writing = false;
+}
+console.log('두 히트맵 경로, 선택 칸, 처음 글자로 돌아가기와 복원 중 대기 확인');
 
 async function checkEvaluation() {
   const { createFeedback, createEvaluation } = require('../scripts/models.cjs');
@@ -118,6 +133,13 @@ async function checkEvaluation() {
   const data = personal.encode(blocks.image(blocks.index('한')));
   storage.set(key, JSON.stringify([{ data, label: '글' }]));
   tabs.get('effects').onclick();
+  function checkActions(locked) {
+    for (const row of $('testList').children) {
+      assert.equal(row.children[2].disabled, locked);
+      assert.equal(row.children[3].disabled, locked);
+    }
+  }
+  checkActions(false);
   $('testList').children[0].children[2].onclick();
   const event = { preventDefault() {} };
   $('editLabel').value = 'ㅁ';
@@ -199,6 +221,7 @@ async function checkEvaluation() {
     storage.set(key, original);
     tabs.get('effects').onclick();
     assert.equal($('testConflicts').hidden, false);
+    checkActions(true);
     assert.match($('testSummary').textContent, /평가 0 · 제외 2/);
     assert.equal($('testRestore').disabled, true);
     $('resolveTests').onclick();
@@ -211,6 +234,7 @@ async function checkEvaluation() {
     $('mergeForm').onsubmit(event);
     assert.deepEqual(JSON.parse(storage.get(key)), payload.entries);
     assert.equal($('testConflicts').hidden, true);
+    checkActions(false);
     assert.match($('testSummary').textContent, /평가 1 · 제외 0/);
   }
   storage.set(key, JSON.stringify([...payload.entries, { data, label: '글' }]));
@@ -232,6 +256,7 @@ async function checkEvaluation() {
   $('moreTests').onclick();
   const list = $('testList');
   assert.equal(list.children.length, 32);
+  checkActions(false);
   list.scrollTop = 310;
   $('analysis').scrollTop = 110;
   list.children[30].children[2].onclick();
