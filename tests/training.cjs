@@ -19,7 +19,7 @@ class TestWorker {
 
   async postMessage(data) {
     const send = (frame, transfer) => {
-      TestWorker.sent++;
+      if (!frame.done) TestWorker.sent++;
       this.onmessage({ data: structuredClone(frame, { transfer }) });
     };
     const start = Function('self', 'postMessage', (await this.script) + '\nreturn self.onmessage;');
@@ -27,6 +27,36 @@ class TestWorker {
   }
 
   terminate() {}
+}
+
+async function checkRecovery() {
+  const expected = Array.from({ length: 36 }, (_, e) => ({ e, source: 'local' }));
+  for (const fault of ['messageerror', 'gap', 'duplicate', 'last', 'stalled']) {
+    let terminated = false;
+    global.Worker = class {
+      postMessage() {
+        const send = e => this.onmessage({ data: { e, source: 'worker' } });
+        send(0);
+        if (fault === 'messageerror') return this.onmessageerror();
+        if (fault === 'stalled') return;
+        if (fault === 'duplicate') send(0);
+        for (let e = 1; e < 36; e++) {
+          if ((fault === 'gap' && e === 12) || (fault === 'last' && e === 35)) continue;
+          send(e);
+        }
+        this.onmessage({ data: { done: true } });
+      }
+      terminate() {
+        terminated = true;
+      }
+    };
+    const result = await runTraining([], trainBinary, {}, null, {
+      idleMs: 50,
+      steps: () => expected,
+    });
+    assert.ok(terminated, fault);
+    assert.deepEqual(result, expected, fault);
+  }
 }
 
 async function checkTraining() {
@@ -45,6 +75,7 @@ async function checkTraining() {
     );
     assert.equal(TestWorker.sent, 36);
     assert.deepEqual(frames, local);
+    await checkRecovery();
     let terminated = 0,
       fallback = 0;
     global.Worker = class {

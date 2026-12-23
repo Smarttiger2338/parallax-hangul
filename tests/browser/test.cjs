@@ -93,6 +93,40 @@ async function checkEvaluation(page) {
   assert.equal(await page.inputValue('#truth'), '');
 }
 
+async function checkHiddenReport(page, origin) {
+  await page.goto(origin + '/?epoch=36#write-block');
+  await page.locator('#ink').waitFor();
+  await stroke(page, [0.35, 0.2], [0.35, 0.68]);
+  const other = await page.context().newPage();
+  try {
+    await other.goto(page.url());
+    for (const [view, answer] of [['map', '기'], ['vol', '']]) {
+      await page.fill('#truth', '이');
+      await page.click('#teachNow');
+      await page.locator('#lessonResult').waitFor();
+      if (view === 'vol') await page.click('#traceOpen');
+      await page.click('#' + view);
+      await page.locator('#' + view + '[aria-pressed=true]').waitFor();
+      await other.click('#manageLessons');
+      if (answer) {
+        await other.getByRole('button', { name: '이 학습 정답 수정' }).click();
+        await other.fill('#editLabel', answer);
+        await other.click('#editTestForm button[type=submit]');
+      } else {
+        await other.getByRole('button', { name: '내 학습 기록에서 ‘이’ 삭제' }).click();
+      }
+      await other.click('#lessons .dismiss');
+      await page.click('#write');
+      await page.waitForFunction(value => document.getElementById('truth').value === value, answer);
+      assert.ok(await page.isHidden('#lessonMessage'));
+      assert.ok(await page.isHidden('#lessonResult'));
+      assert.match(await page.textContent('#manageLessons'), answer ? /1개/ : /0개/);
+    }
+  } finally {
+    await other.close();
+  }
+}
+
 async function checkCorrection(page) {
   await stroke(page, [0.35, 0.2], [0.35, 0.68]);
   await page.fill('#truth', '이');
@@ -1084,6 +1118,7 @@ async function run() {
     await checkLoading(page, origin);
     await checkAnalysisHistory(page, origin);
     await checkMistakeLinks(page, origin);
+    await checkHiddenReport(page, origin);
     await page.goto(origin + '/?epoch=36#write-block');
     await page.locator('main:not([inert])').waitFor();
     await checkDrawing(page);

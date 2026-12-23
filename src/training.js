@@ -1,39 +1,60 @@
 // file://로 열었을 때도 워커를 쓸 수 있도록 필요한 함수만 Blob에 넣는다.
-async function runTraining(dependencies, run, input, progress, { signal, steps } = {}) {
+async function runTraining(dependencies, run, input, progress, { signal, steps, idleMs = 120000 } = {}) {
   signal?.throwIfAborted();
   const source = [...dependencies, run].map(fn => fn.toString()).join('\n');
-  const handler = `self.onmessage = ({data}) => ${run.name}(data, postMessage.bind(self));`;
+  // 마지막 회차가 빠져도 결과 전송이 끝났음을 알 수 있게 별도로 통지한다.
+  const handler = `self.onmessage = ({data}) => {
+    ${run.name}(data, postMessage.bind(self));
+    postMessage({done: true});
+  };`;
   const frames = [];
-  let worker, cancel, url;
+  let worker, cancel, url, timer;
 
   function receive(frame) {
-    frames[frame.e] = frame;
-    progress?.(frame.e + 1);
+    if (frame?.e !== frames.length || frames.length >= 36) throw Error('학습 회차 순서 오류');
+    frames.push(frame);
+    progress?.(frames.length);
+  }
+
+  function complete() {
+    if (frames.length !== 36) throw Error('학습 결과 누락');
+    return frames;
   }
 
   try {
     url = URL.createObjectURL(new Blob([source, '\n', handler], { type: 'text/javascript' }));
     worker = new Worker(url);
-    await new Promise((resolve, reject) => {
+    return await new Promise((resolve, reject) => {
+      function waitForNext() {
+        clearTimeout(timer);
+        timer = setTimeout(() => reject(Error('학습 워커 응답 지연')), idleMs);
+      }
       cancel = () => reject(signal.reason);
       signal?.addEventListener('abort', cancel, { once: true });
       worker.onmessage = ({ data }) => {
         if (signal?.aborted) return;
-        receive(data);
-        if (data.e === 35) resolve();
+        try {
+          if (data?.done === true) return resolve(complete());
+          receive(data);
+          waitForNext();
+        } catch (error) {
+          reject(error);
+        }
       };
+      worker.onmessageerror = () => reject(Error('학습 결과 수신 실패'));
       worker.onerror = event => {
         event.preventDefault();
         reject(event.error);
       };
+      waitForNext();
       worker.postMessage(input);
     });
-    return frames;
   } catch {
     signal?.throwIfAborted();
     // 워커가 중간에 멈춰도 같은 시드로 처음부터 재현할 수 있다.
     frames.length = 0;
   } finally {
+    clearTimeout(timer);
     if (cancel) signal?.removeEventListener('abort', cancel);
     worker?.terminate();
     if (url) URL.revokeObjectURL(url);
@@ -52,7 +73,7 @@ async function runTraining(dependencies, run, input, progress, { signal, steps }
       signal?.throwIfAborted();
     }
   } else run(input, receive);
-  return frames;
+  return complete();
 }
 
 function trainJamo(config, send) {

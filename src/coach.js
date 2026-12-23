@@ -711,13 +711,12 @@ function createCoach({ tasks, redraw, format, custom }) {
         state.job = state.interrupted = null;
         state.reload = true;
       }
-      if (state === current && active) {
-        previous = null;
-        status();
-        get('lessonResult').hidden = true;
-        redraw();
-        if (get('lessons').open) showHistory();
-      }
+      if (state !== current) continue;
+      // 검증 화면을 보는 동안에도 이전 학습 전후 비교는 더 이상 유효하지 않다.
+      clearReport();
+      if (!active) continue;
+      redraw();
+      if (get('lessons').open) showHistory();
     }
   });
   function personalProblem(state) {
