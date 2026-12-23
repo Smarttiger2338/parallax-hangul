@@ -6,7 +6,7 @@ const data = JSON.parse(
   fs.readFileSync('src/corpus-results.js', 'utf8').match(/const corpusResults = (.+);/)[1],
 );
 const { counts } = data;
-assert.equal(counts.all, 51785);
+assert.equal(counts.all, 51783);
 assert.equal(counts.synthetic, 11172);
 assert.equal(counts.seen, 520);
 assert.equal(counts.all, counts.open + counts.closed);
@@ -37,7 +37,7 @@ for (const key of ['block', 'real', 'mixed']) {
     for (const side of ['a', 'b']) assert.equal(answer[side].label, blocks.labels[f[side].winner[id]]);
   });
   const last = rounds.at(-1);
-  if (key === 'block') assert.deepEqual(last.all.slice(0, 3), [1294, 1167, 37664]);
+  if (key === 'block') assert.deepEqual(last.all.slice(0, 3), [1294, 1167, 37662]);
   else
     for (const model of [0, 1]) {
       assert.ok(last.all[model] > counts.all * 0.7);
@@ -68,7 +68,7 @@ for (const [at, raw] of matrices.rounds.entries()) {
   if (at === 35)
     assert.deepEqual(
       ['ensemble', 'gains', 'losses'].map(k => letters.reduce((s, r) => s + r[k], 0)),
-      [40842, 402, 3067],
+      [41439, 368, 2900],
     );
   for (const row of letters) {
     assert.equal(
@@ -111,7 +111,7 @@ for (const [at, raw] of matrices.rounds.entries()) {
     const outcomes = [0, 0, 0, 0, 0];
     for (const item of scope) seriOutcomes(item).forEach((v, i) => (outcomes[i] += v));
     assert.equal(outcomes[1] + outcomes[2] + outcomes[4], diff);
-    if (at === 35 && key === 'all') assert.deepEqual(outcomes, [33601, 5050, 4856, 3451, 4827]);
+    if (at === 35 && key === 'all') assert.deepEqual(outcomes, [34385, 4742, 4844, 3351, 4461]);
     const groups = seriConfusions(scope, blocks);
     for (const group of groups) {
       assert.ok(group.same <= group.partSame && group.partSame <= Math.min(group.a, group.b));
@@ -130,15 +130,34 @@ for (const [at, raw] of matrices.rounds.entries()) {
     if (key === 'all' && at === 35) {
       assert.deepEqual(
         groups.map(g => g.partSame),
-        [3451, 2427, 2313, 1186],
+        [3351, 2221, 2262, 1234],
       );
-      assert.equal(groups[0].same, 3451);
-      assert.equal(groups[0].pairs.get('흥홍').same, 14);
-      assert.equal(letters.filter(r => Math.max(r.a, r.b) < r.n * 0.6).length, 14);
+      assert.equal(groups[0].same, 3351);
+      assert.equal(groups[0].pairs.get('무우').same, 12);
+      assert.equal(letters.filter(r => Math.max(r.a, r.b) < r.n * 0.6).length, 6);
       console.log(
         '실제 손글씨 오답',
         groups.map(({ name, a, b, same }) => [name, a, b, same]),
       );
     }
   }
+}
+const evaluation = require('../docs/augmentation.json');
+assert.equal(
+  evaluation.sha256.previous,
+  createHash('sha256').update(fs.readFileSync('src/previous-weights.js')).digest('hex'),
+);
+assert.equal(evaluation.sha256.mixed, data.mixed.sha256);
+assert.equal(evaluation.real.n, counts.all);
+assert.deepEqual(
+  evaluation.real.mixed,
+  [0, 1, 3].map(j => data.mixed.rounds.at(-1).all[j]),
+);
+assert.equal(evaluation.variants.n, 5 * counts.synthetic);
+for (const key of ['previous', 'control', 'mixed']) {
+  for (const k of [0, 1, 2])
+    assert.equal(
+      evaluation.weak[key][k],
+      Object.values(evaluation.letters).reduce((s, item) => s + item[key][k], 0),
+    );
 }

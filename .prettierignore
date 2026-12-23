@@ -7,3 +7,4 @@ src/mixed-weights.js
 src/corpus-results.js
 
 src/seri-matrices.js
+src/previous-weights.js

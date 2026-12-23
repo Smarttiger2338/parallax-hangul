@@ -38,6 +38,23 @@ function attachSeriDetails(letters, rows, labels) {
   return letters;
 }
 
+function ensembleMargin(row) {
+  return row.ensemble - Math.max(row.a, row.b);
+}
+function matchesRank(row, key) {
+  switch (key) {
+    case 'weak':
+      return Math.max(row.a, row.b) / row.n < 0.6;
+    case 'weakEnsemble':
+      return row.ensemble / row.n < 0.6;
+    case 'belowBest':
+      return ensembleMargin(row) < 0;
+    case 'belowBoth':
+      return row.ensemble < Math.min(row.a, row.b);
+    default:
+      return true;
+  }
+}
 function seriConfusions(letters, blocks) {
   const groups = ['글자', '초성', '중성', '받침'].map(name => ({
     name,
@@ -104,6 +121,7 @@ function createSeriAnalysis() {
   const metricSelect = $('matrixMetric'),
     part = $('matrixPart');
   const controls = { sort: order, metric: metricSelect, part };
+  const filteredSort = () => ['weak', 'weakEnsemble', 'belowBest', 'belowBoth'].includes(order.value);
   const term = () => search.value.trim().normalize('NFC');
   function address() {
     const url = studyAddress('errors', at);
@@ -141,7 +159,7 @@ function createSeriAnalysis() {
       if (select.selectedIndex < 0) select.selectedIndex = 0;
     }
     const base = Number(params.get('anchor'));
-    anchor = order.value === 'weak' && Number.isInteger(base) && base >= 1 && base <= 36 ? base - 1 : null;
+    anchor = filteredSort() && Number.isInteger(base) && base >= 1 && base <= 36 ? base - 1 : null;
     pinned = null;
     const requested = Number(params.get('page'));
     listPage = page = Number.isSafeInteger(requested) && requested > 0 ? requested - 1 : 0;
@@ -258,7 +276,7 @@ function createSeriAnalysis() {
       '막대 하나가 100%입니다. 누르면 해당 회차로 이동합니다.' +
       (pinned
         ? anchor + 1 + '회차 기준으로 고정했습니다.'
-        : order.value === 'weak' && !term()
+        : filteredSort() && !term()
           ? ' 현재 회차에서 고른 글자들을 36회에 걸쳐 비교합니다.'
           : '');
     plotEnsemble();
@@ -307,7 +325,7 @@ function createSeriAnalysis() {
           blockModelId,
           i + 1,
           order.value,
-          anchor === null ? (order.value === 'weak' ? at + 1 : '') : anchor + 1,
+          anchor === null ? (filteredSort() ? at + 1 : '') : anchor + 1,
           term(),
           scope.length,
           sizeOf(v),
@@ -412,7 +430,20 @@ function createSeriAnalysis() {
         if (at !== epoch) return;
         if (base === anchor) pinned = weakSet(source);
       }
-      const weak = letters.filter(isWeak).length;
+      const weak = letters.filter(r => matchesRank(r, 'weak')).length;
+      const improved = letters.filter(r => ensembleMargin(r) > 0).length;
+      const lower = letters.filter(r => matchesRank(r, 'belowBest')).length;
+      const both = letters.filter(r => matchesRank(r, 'belowBoth')).length;
+      $('ensembleScope').textContent =
+        '520자 중 앙상블이 A·B의 높은 쪽보다 앞선 글자는 ' +
+        improved +
+        '자, 같은 글자는 ' +
+        (letters.length - improved - lower) +
+        '자, 낮은 글자는 ' +
+        lower +
+        '자입니다. 이 중 두 모델 모두보다 낮은 글자는 ' +
+        both +
+        '자입니다.';
       $('errorScope').textContent =
         epoch +
         1 +
@@ -433,7 +464,7 @@ function createSeriAnalysis() {
     }
   }
 
-  const isWeak = r => Math.max(r.a, r.b) / r.n < 0.6;
+  const isWeak = r => matchesRank(r, order.value);
   const weakSet = items => new Set(items.filter(isWeak).map(r => r.truth));
   $('pinWeak').onclick = () => {
     anchor = pinned ? null : at;
@@ -442,6 +473,15 @@ function createSeriAnalysis() {
   };
   function sortKey(r) {
     switch (order.value) {
+      case 'ensemble':
+      case 'weakEnsemble':
+        return r.ensemble / r.n;
+      case 'gain':
+        return -ensembleMargin(r) / r.n;
+      case 'belowBest':
+      case 'belowBoth':
+      case 'loss':
+        return ensembleMargin(r) / r.n;
       case 'same':
         return -r.same;
       case 'a':
@@ -465,10 +505,10 @@ function createSeriAnalysis() {
     if (loaded !== at) return;
     const text = term();
     const pin = $('pinWeak');
-    pin.hidden = order.value !== 'weak';
+    pin.hidden = !filteredSort();
     pin.setAttribute('aria-pressed', String(!!pinned));
     pin.textContent = pinned ? anchor + 1 + '회차 ' + pinned.size + '자 고정 해제' : '이 회차의 글자 고정';
-    const ranked = letters.filter(r => (pinned ? pinned.has(r.truth) : order.value !== 'weak' || isWeak(r)));
+    const ranked = letters.filter(r => (pinned ? pinned.has(r.truth) : !filteredSort() || isWeak(r)));
     ranked.sort((a, b) => sortKey(a) - sortKey(b));
     const rows = text ? ranked.filter(r => r.truth === text) : ranked;
     const pages = Math.ceil(rows.length / pageSize);
@@ -483,11 +523,15 @@ function createSeriAnalysis() {
         ? ranked.length + '자 중 ' + (ranked.indexOf(rows[0]) + 1) + '번째'
         : rows.length + '자 · 글자를 누르면 해당 글씨의 오답만 봅니다.'
       : !text
-        ? '이 회차에는 두 모델 모두 정답률이 60% 미만인 글자가 없습니다.'
+        ? '이 회차에는 조건에 맞는 글자가 없습니다.'
         : !valid
           ? '가부터 힣까지 완성형 한 글자를 입력하세요.'
           : filtered
-            ? '‘' + text + '’ 검색 결과가 ‘둘 다 60% 미만’ 조건에서 제외됐습니다.'
+            ? '‘' +
+              text +
+              '’ 검색 결과가 ‘' +
+              order.selectedOptions[0].textContent +
+              '’ 조건에서 제외됐습니다.'
             : 'SERI95 검증 자료 520자에 ‘' + text + '’이 없습니다.';
     $('rankRows').replaceChildren(
       ...rows.slice(page * pageSize, (page + 1) * pageSize).map((r, i) => {
@@ -504,15 +548,19 @@ function createSeriAnalysis() {
           position.textContent = page * pageSize + i + 1 + '위';
           title.append(position);
         }
-        for (const k of ['a', 'b']) {
+        for (const k of ['a', 'b', 'ensemble']) {
           const detail = document.createElement('small');
           detail.textContent = r[k] + ' / ' + r.n;
           cell(tr, ((100 * r[k]) / r.n).toFixed(2) + '%').append(detail);
         }
+        const margin = ensembleMargin(r);
+        const value = cell(tr, (margin > 0 ? '+' : '') + ((100 * margin) / r.n).toFixed(2));
+        value.dataset.sign = Math.sign(margin);
         cell(tr, r.same + '장');
         return tr;
       }),
     );
+    $('rankSave').disabled = !rows.length;
     $('rankNav').hidden = pages < 2;
     $('rankBack').disabled = page === 0;
     $('rankNext').disabled = page + 1 >= pages;
@@ -591,6 +639,35 @@ function createSeriAnalysis() {
         '-' +
         group.name +
         '.csv',
+    );
+  };
+  $('rankSave').onclick = () => {
+    const selected = letters.filter(
+      r => (pinned ? pinned.has(r.truth) : matchesRank(r, order.value)) && (!term() || r.truth === term()),
+    );
+    selected.sort((a, b) => sortKey(a) - sortKey(b));
+    const rows = [
+      'model,epoch,sort,anchor,truth,samples,correct_A,correct_B,correct_ensemble,margin_pp,same_wrong',
+    ];
+    for (const r of selected)
+      rows.push(
+        [
+          blockModelId,
+          at + 1,
+          order.value,
+          anchor === null ? '' : anchor + 1,
+          r.truth,
+          r.n,
+          r.a,
+          r.b,
+          r.ensemble,
+          ((100 * ensembleMargin(r)) / r.n).toFixed(2),
+          r.same,
+        ].join(','),
+      );
+    download(
+      new Blob(['\ufeff' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8' }),
+      'seri95-rank-' + (at + 1) + '.csv',
     );
   };
   $('matrixSave').onclick = () => {

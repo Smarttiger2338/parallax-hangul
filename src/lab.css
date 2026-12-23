@@ -1098,3 +1098,30 @@
 #realErrors :is(#outcomeRows, #ensembleRows) td {
   color: var(--ink);
 }
+#rankRows td:nth-child(4) {
+  color: #e4d5ff;
+}
+#rankRows [data-sign='1'] {
+  color: #83e6c3;
+}
+#rankRows [data-sign='-1'] {
+  color: #ffb18f;
+}
+#realErrors .rankTable :is(th, td) {
+  padding: 6px 3px;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 520px) {
+  #realErrors .rankTable :is(th, td) {
+    font-size: clamp(10px, 2.8vw, 12px);
+    padding: 6px 1px;
+  }
+  #realErrors .rankTable small {
+    font-size: 10px;
+    letter-spacing: -0.2px;
+  }
+  #rankRows button {
+    min-width: 30px;
+    padding: 4px;
+  }
+}

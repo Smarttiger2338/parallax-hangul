@@ -2,6 +2,8 @@
 
 from pack_blocks import write_weights
 import argparse
+import hashlib
+import json
 from pathlib import Path
 import time
 import numpy as np
@@ -17,7 +19,10 @@ parser = argparse.ArgumentParser()
 parser.add_argument('synthetic', type=Path)
 parser.add_argument('--corpus', choices=['block', 'real', 'mixed'], default='block')
 parser.add_argument('--seri', type=Path)
+parser.add_argument('--control', action='store_true', help='취약 글자 보강 전 혼합 모델을 별도로 저장')
 args = parser.parse_args()
+if args.control and args.corpus != 'mixed':
+    parser.error('--control은 혼합 학습에만 사용합니다.')
 data = np.memmap(args.synthetic, dtype=np.uint8, mode="r").reshape(-1, 576)
 assert len(data) == len(train_ids) + N
 valid = data[-N:].astype("d") / 9
@@ -26,9 +31,13 @@ if args.corpus == "block":
 else:
     if args.seri is None:
         parser.error("--seri 경로를 지정하세요.")
+    expected = json.loads((Path(__file__).resolve().parents[1] / 'docs/seri-quality.json').read_text())
+    for key, ext in [('images', 'bin'), ('labels', 'ids')]:
+        if hashlib.sha256((args.seri / ('train.' + ext)).read_bytes()).hexdigest() != expected['train'][key]:
+            parser.error('정제된 학습 자료의 체크섬을 확인하세요.')
     real_ids = np.fromfile(args.seri / "train.ids", dtype="<u2").astype(int)
     real = np.memmap(args.seri / "train.bin", dtype=np.uint8, mode="r").reshape(-1, 576)
-    assert len(real) == len(real_ids) and len(np.unique(real_ids)) == 520
+    assert len(real) == len(real_ids) == 465665 and len(np.unique(real_ids)) == 520
     if args.corpus == "real":
         train_ids = real_ids
         x = real.astype("f") / 255
@@ -74,18 +83,56 @@ def probabilities(z):
     return z
 
 
+def slanted(samples, rng):
+    # 획이 끊어지지 않도록 옆 칸과 보간한다. 위·아래 끝의 이동량은 최대 한 칸이다.
+    images = samples.reshape(-1, 24, 24)
+    amount = np.linspace(-1, 1, 24, dtype='f')[None, :, None]
+    direction = rng.choice([-1, 1], size=(len(images), 1, 1)).astype('f')
+    shift = amount * direction
+    neighbor = np.where(shift > 0, np.roll(images, 1, axis=2), np.roll(images, -1, axis=2))
+    images += np.abs(shift) * (neighbor - images)
+    return samples
+
+
 def train(seed):
     rng = np.random.default_rng(seed)
     net = init()
     vel = [(w * 0, b * 0) for w, b in net]
     batch = 512
+    augment = args.corpus == 'mixed' and not args.control
+    extra = np.random.default_rng(900 + seed)
+    if augment:
+        offset = len(x) - len(real_ids)
+        classes, counts = np.unique(real_ids, return_counts=True)
+        difficulty = np.zeros(N)
     for epoch in range(36):
         lr = 0.077 * (0.06 + 0.94 * np.cos(epoch * np.pi / 70) ** 2)
         order = rng.permutation(len(x))
-        for pos in range(0, len(x), batch):
+        if augment:
+            losses = np.empty(len(x), dtype='f')
+            if epoch >= 4:
+                weak = classes[np.argsort(-difficulty[classes], kind='stable')[:104]]
+                rate = np.where(np.isin(real_ids, weak), 0.5, 0.15)
+                replay = np.flatnonzero(extra.random(len(real_ids)) < rate) + offset
+                # 음수 인덱스는 변형본으로 표시한다.
+                order = extra.permutation(np.concatenate([order, -1 - replay]))
+        for pos in range(0, len(order), batch):
             ix = order[pos : pos + batch]
-            layers = forward(net, x[ix])
+            if augment and epoch >= 4:
+                mask = ix < 0
+                ix = np.where(mask, -1 - ix, ix)
+                inputs = x[ix]
+                inputs[mask] = slanted(inputs[mask], extra)
+            else:
+                inputs = x[ix]
+            layers = forward(net, inputs)
             delta = probabilities(layers[-1])
+            if augment:
+                score = delta[np.arange(len(ix))[:, None], y[ix]].prod(axis=1)
+                if epoch >= 4:
+                    losses[ix[~mask]] = 1 - score[~mask]
+                else:
+                    losses[ix] = 1 - score
             delta[np.arange(len(ix))[:, None], y[ix]] -= 1
             for j in range(2, -1, -1):
                 w, b = net[j]
@@ -102,6 +149,9 @@ def train(seed):
                 b -= np.float32(lr / batch) * v
                 if j:
                     delta = grad
+        if augment:
+            sums = np.bincount(real_ids, weights=losses[offset:], minlength=N)
+            difficulty[classes] = 0.6 * difficulty[classes] + 0.4 * sums[classes] / counts
         buf = bytearray()
         quantized = []
         for w, b in net:
@@ -135,4 +185,4 @@ packs = []
 for a, b in zip(train(2), train(5)):
     packs.append([a[0], b[0]])
     print("disagree", np.count_nonzero(a[1] != b[1]), flush=True)
-write_weights(packs, args.corpus)
+write_weights(packs, args.corpus, args.seri / 'control.js' if args.control else None)

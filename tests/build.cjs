@@ -10,7 +10,7 @@ const target = fs.mkdtempSync(path.join(os.tmpdir(), 'parallax-build-'));
 try {
   buildSite(target);
   const html = fs.readFileSync(path.join(target, 'index.html'), 'utf8');
-  for (const key of ['block', 'real', 'mixed']) {
+  for (const key of ['block', 'real', 'mixed', 'previous']) {
     assert.ok(
       html.includes(
         'id="' + key + 'Weights" type="application/json" data-weights="src/' + key + '-weights.js?v=',

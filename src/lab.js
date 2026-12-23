@@ -7,7 +7,7 @@ function setupAnalysis() {
   let study;
   function launchStudy(input) {
     $('openAnalysis').click();
-    if (input === 'errors' || input === 'corpus' || typeof input === 'object') {
+    if (input !== 'drawing') {
       at = readAddress(location).epoch;
       $('analysisEpoch').value = at + 1;
     }

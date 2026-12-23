@@ -219,9 +219,9 @@ function createCorpusComparison(jump, inputChanged) {
   };
   return {
     errors,
-    async synthetic(signal, progress) {
+    async legacyAtlas(key, signal, progress) {
       active?.abort();
-      const checkpoints = await getWeights('block', signal, progress);
+      const checkpoints = await getWeights(key, signal, progress);
       signal.throwIfAborted();
       return createBlockAtlas(blocks, checkpoints);
     },

@@ -1,11 +1,12 @@
 // 검증 그림과 같은 입력은 정답이 달라도 학습에서 제외한다.
 const fs = require('node:fs');
 const path = require('node:path');
-const { createHash } = require('node:crypto');
+const { selection, pixelsOf, digest } = require('./clean-seri.cjs');
 const { normalize } = require('./seri95.cjs');
 const { spawn } = require('node:child_process');
 const [train, test, out] = process.argv.slice(2);
-const heldOut = new Set();
+let heldOut;
+fs.mkdirSync(out, { recursive: true });
 
 async function prepare(zip, split) {
   const training = split === 'train';
@@ -18,9 +19,9 @@ async function prepare(zip, split) {
     processData.on('error', reject);
     processData.on('close', resolve);
   });
-  const file = fs.openSync(path.join(out, split + '.bin'), 'w');
-  let buf = Buffer.alloc(0),
-    excluded = 0;
+  const file = fs.openSync(path.join(out, split + '.tmp'), 'w');
+  let buf = Buffer.alloc(0);
+  const rows = selection(heldOut);
   const ids = [],
     labels = new Set();
   try {
@@ -36,13 +37,8 @@ async function prepare(zip, split) {
         if (id < 0 || id >= 11172 || !w || !h) throw Error('잘못된 학습 표본');
         const x = normalize(buf.subarray(i + 4, end), w, h);
         i = end;
-        const pixels = Buffer.from(Uint8Array.from(x, v => Math.round(v * 255)));
-        const key = createHash('sha256').update(pixels).digest('hex');
-        if (training && heldOut.has(key)) {
-          excluded++;
-          continue;
-        }
-        if (!training) heldOut.add(key);
+        const pixels = pixelsOf(x);
+        rows.add(pixels, id);
         fs.writeSync(file, training ? pixels : Buffer.from(x.buffer));
         labels.add(id);
         ids.push(id);
@@ -54,7 +50,38 @@ async function prepare(zip, split) {
   }
   if ((await status) !== 0 || buf.length || labels.size !== 520 || (!training && ids.length !== 51785))
     throw Error('자료 변환 오류');
-  fs.writeFileSync(path.join(out, split + '.ids'), Buffer.from(Uint16Array.from(ids).buffer));
-  console.log(split, ids.length, labels.size, '검증 중복 제외', excluded);
+  if (!training) heldOut = rows.keys();
+  const tmp = path.join(out, split + '.tmp'),
+    bytes = fs.readFileSync(tmp),
+    stride = training ? 576 : 4608;
+  let n = 0;
+  for (let i = 0; i < ids.length; i++)
+    if (rows.keep[i]) {
+      if (n !== i) bytes.copy(bytes, n * stride, i * stride, (i + 1) * stride);
+      ids[n++] = ids[i];
+    }
+  const clean = bytes.subarray(0, n * stride),
+    labelsBin = Buffer.from(Uint16Array.from(ids.slice(0, n)).buffer);
+  const report = { ...rows.report(), images: digest(clean), labels: digest(labelsBin) };
+  console.log(split, report);
+  require('node:assert/strict').deepEqual(report, require('../docs/seri-quality.json')[split]);
+  if (
+    n !== (training ? 465665 : 51783) ||
+    new Set(ids.slice(0, n)).size !== 520 ||
+    report.overlap ||
+    report.conflicts.length !== (training ? 5 : 1)
+  )
+    throw Error('SERI95 정제 결과 확인 필요');
+  fs.writeFileSync(path.join(out, split + '.ids'), labelsBin);
+  fs.writeFileSync(path.join(out, split + '.bin'), clean);
+  fs.unlinkSync(tmp);
+  return report;
 }
-prepare(test, 'test').then(() => prepare(train, 'train'));
+(async () => {
+  const validation = await prepare(test, 'test'),
+    training = await prepare(train, 'train');
+  fs.writeFileSync(
+    path.join(out, 'quality.json'),
+    JSON.stringify({ test: validation, train: training }, null, 2) + '\n',
+  );
+})();

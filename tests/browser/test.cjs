@@ -179,9 +179,9 @@ async function checkLoading(page, origin) {
 
 async function checkCorpus(page, origin) {
   await page.goto(origin + '/?study=corpus&epoch=36&id=0#syllables');
-  await page.locator('#seriRows').filter({ hasText: '76.30%' }).waitFor();
+  await page.locator('#seriRows').filter({ hasText: '76.36%' }).waitFor();
   assert.equal(await page.locator('#seriRows tr').count(), 3);
-  assert.match(await page.textContent('#seriRows'), /76.46%/);
+  assert.match(await page.textContent('#seriRows'), /76.15%/);
   await page.selectOption('#seriGroup', 'other');
   assert.match(await page.textContent('#seriScope'), /10,652/);
   await page.selectOption('#corpusMetric', '2');
@@ -193,7 +193,7 @@ async function checkCorpus(page, origin) {
     .trim()
     .split('\r\n');
   assert.equal(rows.length, 649);
-  assert.ok(rows.includes('all,36,real,51785,39514,39594,13574,41748'));
+  assert.ok(rows.includes('all,36,real,51783,39542,39432,13593,41696'));
   await page.click('#corpusDraw');
   await stroke(page, [0.25, 0.28], [0.65, 0.62]);
   await page.click('#openAnalysis');
@@ -245,9 +245,16 @@ async function checkStudy(page, origin) {
     await page.setInputFiles('#studyFile', {
       name: file.suggestedFilename(),
       mimeType: 'application/json',
-      buffer: fs.readFileSync(await file.path()),
+      buffer: Buffer.from(JSON.stringify({ ...data, epoch: type === 'race' ? 23 : data.epoch })),
     });
     await page.locator('#replayNote').filter({ hasText: '36회 결과 일치' }).waitFor();
+    if (type === 'race') {
+      assert.equal(await page.inputValue('#analysisEpoch'), '23');
+      assert.equal(new URL(page.url()).searchParams.get('epoch'), '23');
+      assert.equal(new URL(page.url()).searchParams.get('rng'), '18');
+      await page.locator('#analysisEpoch').press('Home');
+      for (let i = 1; i < 17; i++) await page.locator('#analysisEpoch').press('ArrowRight');
+    }
     assert.match(await page.textContent('#replayDelta'), /내 실험/);
     await fit();
     assert.match(await page.textContent('#replayTitle'), /json/);
@@ -313,7 +320,7 @@ async function checkStudy(page, origin) {
         json: {
           modes: {
             block: {
-              model: 'block-v3',
+              model: 'block-v4',
               evaluation: { count: 1, authors: 1, rounds: Array(36).fill(null) },
             },
           },
@@ -327,7 +334,7 @@ async function checkStudy(page, origin) {
   await page.click('#fieldReload');
   await page.locator('#fieldCount').filter({ hasText: '공개 평가 0장' }).waitFor();
   await page.selectOption('#seriGroup', 'closed');
-  assert.match(await page.textContent('#seriResults'), /35,418/);
+  assert.match(await page.textContent('#seriResults'), /35,416/);
   await page.click('#fieldStart');
   for (const id of ['pairTrain', 'pairTest']) {
     const pad = page.locator('#' + id);
@@ -442,7 +449,7 @@ async function checkLegacyLessons(page, origin) {
     };
   }, key);
   assert.equal(result.raw, raw);
-  assert.equal(result.model, 'block-v3');
+  assert.equal(result.model, 'block-v4');
   assert.ok(result.personal !== record.coeff);
   assert.ok(result.personal === result.shared);
   await stroke(page, [0.2, 0.3], [0.6, 0.7]);
@@ -504,12 +511,19 @@ async function checkStudyLinks(page, origin) {
   assert.ok(await page.isHidden('#analysis'));
   await page.click('#openAnalysis');
   await page.click('[data-panel=study]');
-  await page.click('#realErrors summary');
+  await page.click('#realErrors > summary');
   await page.waitForURL(u => u.searchParams.get('study') === 'errors');
   await page.click('#analysis .dismiss');
   await page.waitForURL(u => !u.searchParams.has('study'));
   await page.goBack();
   await page.locator('#vol[aria-pressed=true]').waitFor();
+  await page.goto(url);
+  await page.click('#realErrors > summary');
+  await page.waitForURL(u => u.searchParams.get('study') === 'errors');
+  await page.click('#realErrors > summary');
+  await page.waitForURL(url);
+  await page.goBack();
+  await page.waitForURL(u => !u.searchParams.has('study'));
   await page.goto(url);
   await page.selectOption('#seriGroup', 'closed');
   await page.selectOption('#corpusMetric', '2');
@@ -520,9 +534,9 @@ async function checkStudyLinks(page, origin) {
   await page.selectOption('#seriGroup', 'all');
   await page.selectOption('#corpusMetric', '0');
   await page.goto(url);
-  await page.click('#realErrors summary');
+  await page.click('#realErrors > summary');
   await page.locator('#analysisEpoch').press('ArrowLeft');
-  await page.click('#realErrors summary');
+  await page.click('#realErrors > summary');
   await page.waitForURL(
     u => u.searchParams.get('study') === 'corpus' && u.searchParams.get('epoch') === '35',
   );
@@ -535,55 +549,62 @@ async function checkStudyLinks(page, origin) {
   await page.locator('#seriRows tr').first().waitFor();
   assert.equal(await page.inputValue('#analysisEpoch'), '36');
   await page.click('[data-study=units]');
-  assert.match(await page.textContent('#unitScores'), /한 점수 >99\.9%/);
+  await page.selectOption('#unitLayer', '1');
+  await page.locator('#unitSlider').press('Home');
+  await page.reload();
+  await page.locator('#unitScores strong').first().waitFor();
+  assert.equal(await page.inputValue('#unitLayer'), '1');
+  assert.equal(await page.inputValue('#unitSlider'), '1');
+  await page.selectOption('#unitLayer', '0');
+  assert.match(await page.textContent('#unitScores'), /한 점수 99\.7%/);
   await page.click('[data-panel=heat]');
   await page.getByRole('slider', { name: '가로 이동' }).press('End');
-  assert.match(await page.textContent('#answerA'), /친/);
-  assert.match(await page.textContent('#answerB'), /횐/);
+  assert.match(await page.textContent('#answerA'), /힌/);
+  assert.match(await page.textContent('#answerB'), /힌/);
   await page.click('#compareDrawing');
   assert.equal(await page.inputValue('#corpusInput'), 'changed');
   await page.click('#corpusLoad');
   const mixed = page.locator('#corpusAnswers tr').last();
   await mixed.waitFor();
-  assert.match(await mixed.textContent(), /친39\.4%횐82\.1%/);
+  assert.match(await mixed.textContent(), /힌13\.5%힌69\.1%/);
   await page.selectOption('#corpusInput', 'original');
-  assert.match(await mixed.textContent(), /한>99\.9%한99\.7%/);
+  assert.match(await mixed.textContent(), /한99\.7%한97\.0%/);
   await page.locator('#analysisEpoch').press('Home');
   assert.equal(await page.inputValue('#corpusInput'), 'original');
   await page.locator('#analysisEpoch').press('End');
   await page.selectOption('#corpusInput', 'changed');
-  assert.match(await mixed.textContent(), /친39\.4%횐82\.1%/);
+  assert.match(await mixed.textContent(), /힌13\.5%힌69\.1%/);
   await page.click('[data-study=units]');
   assert.equal(await page.inputValue('#unitInput'), 'changed');
-  assert.match(await page.textContent('#unitScores'), /친 점수.*횐 점수/);
+  assert.match(await page.textContent('#unitScores'), /힌 점수.*힌 점수/);
   await page.selectOption('#unitInput', 'original');
   assert.match(await page.textContent('#unitScores'), /한 점수/);
   await page.click('[data-study=field]');
   assert.equal(await page.inputValue('#corpusInput'), 'original');
-  assert.match(await mixed.textContent(), /한>99\.9%한99\.7%/);
+  assert.match(await mixed.textContent(), /한99\.7%한97\.0%/);
   await page.route('**/seri-matrices.js*', r => r.fulfill({ status: 503 }), { times: 1 });
-  await page.click('#realErrors summary');
+  await page.click('#realErrors > summary');
   await page.click('#errorRetry');
-  await page.locator('#errorScope').filter({ hasText: '3,451장' }).waitFor();
-  assert.match(await page.textContent('#errorScope'), /14자/);
-  assert.match(await page.textContent('#errorPairs'), /흥 → 홍 14장/);
+  await page.locator('#errorScope').filter({ hasText: '3,351장' }).waitFor();
+  assert.match(await page.textContent('#errorScope'), /6자/);
+  assert.match(await page.textContent('#errorPairs'), /무 → 우 12장/);
   assert.equal(await page.locator('#errorParts tr').count(), 4);
   assert.deepEqual(await page.locator('#errorParts td:last-child').allTextContents(), [
-    '3,451',
-    '2,427',
-    '2,313',
-    '1,186',
+    '3,351',
+    '2,221',
+    '2,262',
+    '1,234',
   ]);
-  assert.match(await page.textContent('#ensembleRows'), /40,842장78.87%/);
-  assert.match(await page.textContent('#ensembleCases'), /402장.*3,067장/);
+  assert.match(await page.textContent('#ensembleRows'), /41,439장80.02%/);
+  assert.match(await page.textContent('#ensembleCases'), /368장.*2,900장/);
   assert.equal(await page.locator('#errorMatrix tr').count(), 6);
   await page.locator('#outcomeChart').waitFor();
   assert.deepEqual(await page.locator('#outcomeRows td:first-of-type').allTextContents(), [
-    '33,601장',
-    '5,050장',
-    '4,856장',
-    '3,451장',
-    '4,827장',
+    '34,385장',
+    '4,742장',
+    '4,844장',
+    '3,351장',
+    '4,461장',
   ]);
   await page.locator('#outcomeChart').click({ position: { x: 7, y: 24 } });
   await page
@@ -595,30 +616,54 @@ async function checkStudyLinks(page, origin) {
     .locator('#outcomeRound')
     .filter({ hasText: /^36회차/ })
     .waitFor();
+  await page.selectOption('#errorSort', 'ensemble');
+  const [ranking] = await Promise.all([page.waitForEvent('download'), page.click('#rankSave')]);
+  const ranks = fs
+    .readFileSync(await ranking.path(), 'utf8')
+    .trim()
+    .split('\r\n')
+    .slice(1)
+    .map(r => r.split(','));
+  assert.equal(ranks.length, 520);
+  assert.ok(ranks.every((r, i) => !i || r[8] / r[5] >= ranks[i - 1][8] / ranks[i - 1][5]));
+  for (const key of ['belowBest', 'belowBoth', 'weakEnsemble']) {
+    await page.selectOption('#errorSort', key);
+    assert.equal(new URL(page.url()).searchParams.get('sort'), key);
+    const count = ranks.filter(
+      r =>
+        +r[8] <
+        (key === 'weakEnsemble'
+          ? 0.6 * r[5]
+          : key === 'belowBest'
+            ? Math.max(r[6], r[7])
+            : Math.min(r[6], r[7])),
+    ).length;
+    if (count) assert.ok((await page.textContent('#rankScope')).startsWith(count + '자'));
+  }
   await page.selectOption('#errorSort', 'b');
   await page.fill('#rankJump', '2');
   await page.click('#rankGo button');
-  await page.click('#rankRows button:text-is("필")');
-  assert.match(await page.textContent('#outcomeRound'), /99장/);
+  await page.click('#rankRows button:text-is("피")');
+  assert.match(await page.textContent('#outcomeRound'), /100장/);
   await page.click('#errorReset');
   assert.equal(await page.inputValue('#errorSort'), 'b');
   assert.equal(await page.textContent('#rankPage'), '2 / 65');
   await page.selectOption('#errorSort', 'weak');
-  await page.click('#rankNext');
+  assert.ok(await page.isHidden('#rankNav'));
   assert.equal(await page.locator('#rankRows tr').count(), 6);
-  await page.fill('#errorSearch', '흥');
-  assert.match(await page.textContent('#rankRows'), /45 \/ 99.*48 \/ 99/);
+  await page.fill('#errorSearch', '티');
+  assert.match(await page.textContent('#rankRows'), /57 \/ 100.*50 \/ 100/);
   await page.selectOption('#matrixPart', '2');
-  assert.match(await page.textContent('#errorPairs'), /ㅡ → ㅗ/);
+  assert.match(await page.textContent('#errorPairs'), /ㅣ → ㅓ/);
   const [filtered] = await Promise.all([page.waitForEvent('download'), page.click('#matrixFiltered')]);
   const pairs = fs
     .readFileSync(await filtered.path(), 'utf8')
     .trim()
     .split('\r\n');
   assert.ok(pairs.length > 1);
-  assert.ok(pairs.slice(1).every(r => r.startsWith('block-v3,36,흥,weak,same,중성,ㅡ,')));
-  // ‘홍’ 14장과 ‘총’ 1장은 모두 ㅡ를 ㅗ로 잘못 읽었다.
-  assert.ok(pairs.includes('block-v3,36,흥,weak,same,중성,ㅡ,ㅗ,15'));
+  assert.ok(pairs.slice(1).every(r => r.startsWith('block-v4,36,티,weak,same,중성,ㅣ,')));
+  // ‘더’ 4장과 ‘터’ 3장은 모두 ㅣ를 ㅓ로 잘못 읽었다.
+  assert.ok(pairs.includes('block-v4,36,티,weak,same,중성,ㅣ,ㅓ,7'));
   await page.selectOption('#matrixMetric', 'a');
   await page.locator('#analysisEpoch').press('ArrowLeft');
   await page
@@ -628,9 +673,8 @@ async function checkStudyLinks(page, origin) {
   const conditions = {
     study: 'errors',
     id: '10588',
-    page: '2',
     epoch: '35',
-    letter: '흥',
+    letter: '티',
     sort: 'weak',
     metric: 'a',
     part: '2',
@@ -642,7 +686,7 @@ async function checkStudyLinks(page, origin) {
       .waitFor();
     assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams), conditions);
     for (const [name, value] of Object.entries({
-      errorSearch: '흥',
+      errorSearch: '티',
       errorSort: 'weak',
       matrixMetric: 'a',
       matrixPart: '2',
@@ -682,10 +726,10 @@ async function checkStudyLinks(page, origin) {
     .waitFor();
   assert.ok(await page.locator('#analysis').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
   const [csv] = await Promise.all([page.waitForEvent('download'), page.click('#matrixSave')]);
-  assert.match(fs.readFileSync(await csv.path(), 'utf8'), /block-v3,1,가,/);
+  assert.match(fs.readFileSync(await csv.path(), 'utf8'), /block-v4,1,가,/);
   await page.click('#analysis .dismiss');
   await page.goto(origin + '/?study=errors&epoch=36#syllables');
-  await page.locator('#errorScope').filter({ hasText: '3,451장' }).waitFor();
+  await page.locator('#errorScope').filter({ hasText: '3,351장' }).waitFor();
   assert.ok(await page.isVisible('#rankRows'));
   await page.click('#rankNext');
   assert.equal(new URL(page.url()).searchParams.get('page'), '2');
@@ -694,7 +738,7 @@ async function checkStudyLinks(page, origin) {
   assert.match(await page.textContent('#rankRows'), /9위/);
   await page.selectOption('#errorSort', 'weak');
   await page.click('#pinWeak');
-  await page.fill('#errorSearch', '피');
+  await page.fill('#errorSearch', '월');
   await page.selectOption('#matrixMetric', 'partSame');
   await page.selectOption('#matrixPart', '2');
   await page.locator('#analysisEpoch').press('ArrowLeft');
@@ -705,18 +749,18 @@ async function checkStudyLinks(page, origin) {
   assert.equal(new URL(page.url()).searchParams.get('anchor'), '36');
   await page.reload();
   await page.locator('#ensembleChart').waitFor();
-  assert.match(await page.textContent('#pinWeak'), /36회차 14자/);
+  assert.match(await page.textContent('#pinWeak'), /36회차 6자/);
   assert.equal(await page.inputValue('#matrixMetric'), 'partSame');
-  assert.match(await page.textContent('#errorTitle'), /피/);
+  assert.match(await page.textContent('#errorTitle'), /월/);
   await page.click('#errorReset');
-  assert.match(await page.textContent('#errorTitle'), /14자.*1,393장/);
+  assert.match(await page.textContent('#errorTitle'), /6자.*595장/);
   const [ensemble] = await Promise.all([page.waitForEvent('download'), page.click('#ensembleCSV')]);
   const report = fs
     .readFileSync(await ensemble.path(), 'utf8')
     .trim()
     .split('\r\n');
   assert.equal(report.length, 37);
-  assert.ok(report.slice(1).every(line => line.includes(',weak,36,,14,1393,')));
+  assert.ok(report.slice(1).every(line => line.includes(',weak,36,,6,595,')));
   await page.click('#pinWeak');
   assert.ok(!new URL(page.url()).searchParams.has('anchor'));
 }
@@ -773,9 +817,14 @@ async function checkPairReplay(page, origin) {
       );
   }
   await page.locator('#analysisEpoch').press('Home');
-  for (let i = 1; i < 9; i++) await page.locator('#analysisEpoch').press('ArrowRight');
+  for (let i = 1; i < 11; i++) await page.locator('#analysisEpoch').press('ArrowRight');
   assert.match(await page.textContent('#mixedCards'), /0\.005%p 미만 증가/);
   assert.ok(await page.isHidden('#pairOutput'));
+  file.version = 'block-v3';
+  file.scores = experimentScores('pair', calculate('previous'));
+  await load();
+  await page.locator('#replayTitle').filter({ hasText: '이전 혼합' }).waitFor();
+  assert.match(await page.textContent('#replayNote'), /36회 결과 일치/);
   assert.ok(await page.locator('#analysis').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
   await page.click('#analysis .dismiss');
 }
@@ -846,7 +895,7 @@ async function run() {
       .trim()
       .split('\r\n');
     assert.equal(rows.length, 37);
-    assert.match(rows[36], /^36,각,각,0\.999439.*float64$/);
+    assert.match(rows[36], /^36,각,각,0\.999825.*float64$/);
     await page.click('#openAnalysis');
     await page.click('#partStats summary');
     assert.equal(await page.locator('#partRows tr').count(), 5);
@@ -857,13 +906,13 @@ async function run() {
     assert.ok(await page.isHidden('#returnSource'));
     await page.click('[data-panel="mistakes"]');
     await page.click('#openHeat');
-    assert.match(await page.textContent('#heatNote'), /^쑑/);
+    assert.match(await page.textContent('#heatNote'), /^굃/);
     await page.click('#returnSource');
     await page.locator('#heatReadout').filter({ hasText: '최대' }).waitFor();
     const map = page.locator('#mapA');
     await map.scrollIntoViewIfNeeded();
     const box = await map.boundingBox();
-    await map.hover({ position: { x: box.width * 0.75, y: box.height * 0.75 } });
+    await map.hover({ position: { x: box.width * 0.25, y: box.height * 0.58 } });
     await page
       .locator('#heatReadout')
       .filter({ hasText: /미만 감소.*미만 증가/ })

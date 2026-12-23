@@ -854,6 +854,7 @@ function syncAddress(push = false, keepURL = false) {
   };
   const state = { parallax: target, url };
   if (keepURL && history.state?.returnToMain) state.returnToMain = true;
+  if (keepURL && history.state?.parentCorpus) state.parentCorpus = history.state.parentCorpus;
   const changed =
     !previous ||
     ['all', 'syllables', 'mode', 'epoch', 'id', 'group', 'level', 'example'].some(
@@ -888,6 +889,18 @@ function syncErrorAddress(url) {
   if (fromMain) state.returnToMain = true;
   const drillDown =
     !state.returnToMain && before.get('study') === 'corpus' && after.get('study') === 'errors';
+  if (drillDown) state.parentCorpus = location.href;
+  if (state.parentCorpus && after.get('study') === 'corpus') {
+    const parent = new URL(state.parentCorpus);
+    const sameQuery = ['epoch', 'id', 'scope', 'curve', 'view', 'level'].every(
+      key => (parent.searchParams.get(key) ?? (key === 'id' ? String(glyph) : null)) === after.get(key),
+    );
+    if (sameQuery) {
+      history.back();
+      return;
+    }
+    delete state.parentCorpus;
+  }
   if (fromMain || drillDown) history.pushState(state, '', url);
   else history.replaceState(state, '', url);
   lastAddress = location.href;
@@ -1482,6 +1495,7 @@ function restoreAddress(url, keep = true) {
   if (!keep) return;
   const query = new URL(url).searchParams;
   const study = query.get('study');
+  if (['units', 'pair', 'field', 'race'].includes(study)) return launchStudy(study);
   if (blockMode && (study === 'corpus' || study === 'errors')) return launchStudy(study);
   if (query.has('compare') && query.get('rng')?.trim()) {
     let input;

@@ -64,7 +64,7 @@ function page(url) {
     createJamo: () => jamo,
     trainedFrames: pending,
     loadCheckpoints: pending,
-    blockModelId: 'block-v3',
+    blockModelId: 'block-v4',
     trainingKey,
     createCoach: () => ({
       restoreFailed: false,
@@ -143,7 +143,7 @@ async function checkExports() {
       const field = name => row[header.indexOf(name)];
       assert.equal(field('source'), source);
       if (source !== 'validation') assert.equal(field('ensemble_label'), kind === 'binary' ? 'ㅇ' : 'ㄱ');
-      assert.equal(field('model_version'), kind === 'block' ? 'block-v3' : kind + '-v1');
+      assert.equal(field('model_version'), kind === 'block' ? 'block-v4' : kind + '-v1');
       assert.equal(field('experiment_at'), '2026-12-21T01:00:00.000Z');
       assert.equal(field('personal_count'), source === 'handwriting' ? '2' : '0');
       assert.equal(field('personal_applied'), '0');

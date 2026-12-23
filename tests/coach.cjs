@@ -263,6 +263,29 @@ console.log('임시 학습 유지, 손상된 원본 보호, 다른 탭과 실험
 
 const encoder = createFeedback('binary', labels);
 const sample = { data: encoder.encode(x), label: 'ㅇ' };
+{
+  const { data, events, get, teach, localStorage } = open('{');
+  teach();
+  get('manageLessons').onclick();
+  get('recoverLessons').onclick();
+  const write = localStorage.setItem;
+  localStorage.setItem = function (k, v) {
+    if (k === key) throw Error('quota');
+    write.call(this, k, v);
+  };
+  get('recoverLessons').onclick();
+  localStorage.setItem = write;
+  data.set(key, JSON.stringify([sample]));
+  events.storage({ key });
+  get('resolveLessons').onclick();
+  assert.equal(get('mergeDialog').open, true);
+  const select = get('mergeChoices').children[0].children[1];
+  select.value = 'ㅁ';
+  select.onchange();
+  get('mergeForm').onsubmit({ preventDefault() {} });
+  assert.equal(JSON.parse(data.get(key))[0].label, 'ㅁ');
+  assert.equal([...data.values()].filter(v => v === '{').length, 1);
+}
 const submit = { preventDefault() {} };
 {
   const { data, events, get, teach, localStorage } = open('{');

@@ -12,7 +12,7 @@ function decodeCheckpoints(bytes) {
 }
 
 const defaultCorpus = 'mixed';
-const blockModelId = 'block-v3';
+const blockModelId = 'block-v4';
 
 // 파일로 열 때는 브라우저가 fetch를 제한하므로 로컬 스크립트를 사용한다.
 function localWeights(url, signal) {

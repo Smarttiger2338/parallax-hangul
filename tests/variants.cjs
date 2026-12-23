@@ -43,8 +43,8 @@ const baseline = process.argv[2] && fromFile(process.argv[2]);
 const synthetic = blockAtlas('block');
 const mixed = blockAtlas();
 const mixedErrors = {
-  1001: [71, 84, 1102, 1146, 33],
-  1101: [89, 113, 1040, 1123, 33],
+  1001: [100, 81, 1132, 1164, 27],
+  1101: [91, 93, 1133, 1146, 29],
 };
 for (const start of [1001, 1101]) {
   if (baseline) evaluate(baseline, start);

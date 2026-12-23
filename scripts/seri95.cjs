@@ -23,6 +23,9 @@ function normalize(pixels, w, h) {
 }
 module.exports = { normalize };
 if (require.main === module) {
+  const { selection, pixelsOf } = require('./clean-seri.cjs');
+  const selected = selection(),
+    rows = [];
   const input = fs.readFileSync(0);
   const atlas = blockAtlas(process.argv[2]),
     labels = new Set();
@@ -40,6 +43,11 @@ if (require.main === module) {
     i += 4;
     const x = normalize(input.subarray(i, i + w * h), w, h);
     i += w * h;
+    selected.add(pixelsOf(x), id - 0xac00);
+    rows.push({ id, x });
+  }
+  for (const [index, { id, x }] of rows.entries()) {
+    if (!selected.keep[index]) continue;
     const [{ a, b, diff }] = atlas.classify(x, null, 35);
     for (const r of [all, (id - 0xac00) % 28 ? closed : open]) {
       r.n++;
@@ -48,6 +56,7 @@ if (require.main === module) {
       if (diff) r.diff++;
     }
   }
-  if (all.n !== 51785 || labels.size !== 520) throw Error('SERI95 검증 표본 수 오류');
+  if (rows.length !== 51785 || all.n !== 51783 || labels.size !== 520)
+    throw Error('SERI95 검증 표본 수 오류');
   console.log(JSON.stringify({ all, open, closed }));
 }

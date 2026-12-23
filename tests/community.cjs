@@ -56,8 +56,8 @@ for (const [kind, x, label, local] of samples) {
   const personal = createFeedback(kind, labels[kind], classify);
   shared.importModel(records);
   if (kind === 'block') {
-    assert.equal(manifest.modes.block.model, 'block-v3');
-    assert.match(revision, /^block-v3-[a-f0-9]{20}$/);
+    assert.equal(manifest.modes.block.model, 'block-v4');
+    assert.match(revision, /^block-v4-[a-f0-9]{20}$/);
     const { blockAtlas } = require('../scripts/models.cjs');
     const legacy = createFeedback(kind, labels[kind], blockAtlas('block').classify);
     legacy.teach(x, label);

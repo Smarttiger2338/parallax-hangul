@@ -161,7 +161,10 @@ function createStudy() {
     stats = null;
     if ($('analysis').open && !$('study').hidden && tab === 'field') reload();
   });
-  $('fieldStart').onclick = () => choose('pair');
+  $('fieldStart').onclick = () => {
+    choose('pair');
+    syncLocation();
+  };
   let layer = 0,
     unit = null,
     maps;
@@ -173,15 +176,18 @@ function createStudy() {
     layer = Number(e.target.value);
     unit = null;
     neurons();
+    syncLocation();
   };
   $('unitSlider').oninput = e => {
     unit = Number(e.target.value) - 1;
     drawMaps();
+    syncLocation();
   };
   $('unitInput').onchange = () => {
     $('corpusInput').value = $('unitInput').value;
     unit = null;
     neurons();
+    syncLocation();
   };
   function neurons() {
     $('unitEmpty').hidden = !!source;
@@ -202,7 +208,8 @@ function createStudy() {
       ' 밝을수록 절댓값이 큽니다. 칸을 선택하고 회차를 바꿔 보세요.';
     maps = inspectLayer(tasks[kind], pixels, at, layer);
     const strength = Array.from(maps[0].values, (x, i) => Math.abs(x) + Math.abs(maps[1].values[i]));
-    if (unit === null) unit = strength.indexOf(Math.max(...strength));
+    if (!Number.isInteger(unit) || unit < 0 || unit >= sizes[layer])
+      unit = strength.indexOf(Math.max(...strength));
     $('unitSlider').max = sizes[layer];
     drawMaps();
   }
@@ -238,6 +245,7 @@ function createStudy() {
           if (x < 0 || y < 0 || x >= cols || y * cols + x >= values.length) return;
           unit = y * cols + x;
           drawMaps();
+          syncLocation();
         };
         const after = silence(unit);
         return studyCard(
@@ -356,9 +364,17 @@ function createStudy() {
           '장 더 맞혔어요.'
         : '두 구조의 정답 수가 같습니다.') + ' 그래프를 눌러 회차를 바꿔 보세요.';
   }
+  let comparisonId = 0;
+  function releaseComparison() {
+    comparisonId++;
+    running = false;
+    for (const el of $('raceForm').elements) el.disabled = false;
+    syncRuns();
+  }
   async function compare(input, imported) {
     if (running) return;
     running = true;
+    const job = ++comparisonId;
     const key = sessionKey;
     $('fileMessage').textContent = '';
     sharing();
@@ -373,10 +389,10 @@ function createStudy() {
         trainComparison,
         { ...input, legacy },
         n => {
-          if (key === sessionKey) status.textContent = '학습 중 · ' + n + ' / 36';
+          if (job === comparisonId && key === sessionKey) status.textContent = '학습 중 · ' + n + ' / 36';
         },
       );
-      if (sessionKey !== key) return;
+      if (job !== comparisonId || sessionKey !== key) return;
       if (imported) {
         if (imported.id !== importId) {
           status.textContent = '';
@@ -398,13 +414,13 @@ function createStudy() {
       $('studyURL').hidden = true;
       sharing();
     } catch {
-      status.textContent = '학습에 실패했습니다. 다시 시도해 주세요.';
+      if (job === comparisonId) status.textContent = '학습에 실패했습니다. 다시 시도해 주세요.';
     } finally {
-      running = false;
-      if (!imported && race?.input === input && key === sessionKey) syncLocation();
-      sharing();
-      for (const el of form.elements) el.disabled = false;
-      syncRuns();
+      if (job === comparisonId) {
+        releaseComparison();
+        if (key === sessionKey && (race?.input === input || replay?.result.input === input)) syncLocation();
+        sharing();
+      }
     }
   }
   $('raceForm').onsubmit = event => {
@@ -578,7 +594,7 @@ function createStudy() {
         ? '저장하는 JSON에 두 글씨의 픽셀과 정답, 36회 결과가 포함됩니다. 파일을 전달하면 상대방도 글씨를 볼 수 있어요. 같은 모드와 학습 설정에서 재현하세요.'
         : '링크에 글자와 시드, 검증 조건, 회차를 담습니다. JSON 파일로는 36회 결과가 일치하는지도 확인할 수 있어요.';
     if (tab === 'pair' && kind === 'block')
-      $('fileHint').textContent += ' 이전 합성 모델 파일은 원래 모델을 불러와 혼합 모델과 비교합니다.';
+      $('fileHint').textContent += ' 이전 파일은 당시 모델을 불러와 현재 혼합 모델과 비교합니다.';
     $('raceLink').hidden = tab !== 'race';
     $('saveStudy').disabled = $('raceLink').disabled = !current() || (running && tab === 'race');
     $('readStudy').disabled = running || !!legacyRequest;
@@ -587,7 +603,7 @@ function createStudy() {
     const { result, matched, mixed, legacy } = replay;
     const { input, rows, samples } = result;
     $('replayTitle').textContent =
-      (mixed ? '합성 모델 파일 · ' : '파일 · ') +
+      (mixed ? (replay.previous ? '이전 혼합 모델 파일 · ' : '합성 모델 파일 · ') : '파일 · ') +
       replay.name +
       ' · ' +
       (tab === 'race' ? raceName(input) : input.label);
@@ -646,7 +662,9 @@ function createStudy() {
         }),
       );
       $('mixedDelta').textContent =
-        '모델 차이 · 학습 후 정답 점수 (혼합 − 합성)　' +
+        (replay.previous
+          ? '모델 차이 · 학습 후 정답 점수 (현재 − 이전 혼합)　'
+          : '모델 차이 · 학습 후 정답 점수 (혼합 − 합성)　') +
         ['A', 'B']
           .map((name, i) => name + ' ' + delta(rows[at][i + 2].score, mixed.rows[at][i + 2].score))
           .join(' / ');
@@ -695,7 +713,17 @@ function createStudy() {
   }
   function syncLocation() {
     if (!$('analysis').open || $('study').hidden) return;
-    if (tab === 'field' && kind === 'block') corpus.errors.sync();
+    if (tab === 'field' && kind === 'block') return corpus.errors.sync();
+    if (tab === 'pair' || tab === 'units' || tab === 'field' || (tab === 'race' && !race && !running)) {
+      const url = new URL(experimentURL());
+      url.searchParams.set('study', tab);
+      url.searchParams.set('epoch', at + 1);
+      if (tab === 'units' && source) {
+        url.searchParams.set('layer', layer + 1);
+        url.searchParams.set('neuron', unit + 1);
+      }
+      return syncErrorAddress(url.href);
+    }
     if (tab === 'race' && race && !raceChanged() && !running) syncErrorAddress(raceAddress().href);
   }
   $('raceLink').onclick = async () => {
@@ -740,6 +768,7 @@ function createStudy() {
     replay = {
       type: file.type,
       name: file.name,
+      previous: file.version === 'block-v3',
       legacy: file.type === 'race' && file.version === 'linear-relu24-v1',
       matched: matchesExperiment(file.type, result.rows, file.scores),
       result,
@@ -756,18 +785,24 @@ function createStudy() {
     const timeout = setTimeout(() => controller.abort('timeout'), 120000);
     const message = $('fileMessage');
     $('readStudy').disabled = true;
-    message.textContent = '합성 모델을 불러오는 중…';
+    const previous = file.version === 'block-v3',
+      title = previous ? '이전 혼합' : '합성';
+    message.textContent = title + ' 모델을 불러오는 중…';
     try {
-      const atlas = await corpus.synthetic(controller.signal, (loaded, total) => {
-        if (legacyRequest === controller && total)
-          message.textContent = '합성 모델 불러오는 중 · ' + Math.round((loaded * 100) / total) + '%';
-      });
+      const atlas = await corpus.legacyAtlas(
+        previous ? 'previous' : 'block',
+        controller.signal,
+        (loaded, total) => {
+          if (legacyRequest === controller && total)
+            message.textContent = title + ' 모델 불러오는 중 · ' + Math.round((loaded * 100) / total) + '%';
+        },
+      );
       if (legacyRequest !== controller || !$('analysis').open) return;
       const old = runPair({ ...tasks.block, classify: atlas.classify }, input);
       finishReplay(file, old, mixed);
     } catch {
       if (legacyRequest === controller)
-        message.textContent = '합성 모델을 불러오지 못했습니다. 연결을 확인하고 파일을 다시 선택하세요.';
+        message.textContent = title + ' 모델을 불러오지 못했습니다. 연결을 확인하고 파일을 다시 선택하세요.';
     } finally {
       clearTimeout(timeout);
       if (legacyRequest === controller) cancelLegacy();
@@ -815,7 +850,7 @@ function createStudy() {
         )
       )
         throw Error();
-      if (tab === 'pair' && kind === 'block' && f.version === 'block-v2') {
+      if (tab === 'pair' && kind === 'block' && ['block-v2', 'block-v3'].includes(f.version)) {
         const { label, train, test } = f.input;
         return await replayLegacy(f, { kind, label, train, test });
       }
@@ -899,6 +934,7 @@ function createStudy() {
     kind = taskKind();
     const key = modelKey();
     if (key !== sessionKey) {
+      if (running) releaseComparison();
       sessionKey = key;
       request?.abort();
       request = stats = null;
@@ -912,6 +948,15 @@ function createStudy() {
     } else update();
   }
   function launch(input) {
+    if (['units', 'pair', 'field', 'race'].includes(input)) {
+      const query = new URLSearchParams(location.search);
+      if (input === 'units') {
+        layer = kind === 'block' && query.get('layer') === '2' ? 1 : 0;
+        unit = Number(query.get('neuron')) - 1;
+      }
+      choose(input);
+      return;
+    }
     if (input === 'corpus' || input === 'drawing' || input === 'errors') {
       const query = new URLSearchParams(location.search);
       if (input !== 'drawing') {
@@ -946,6 +991,10 @@ function createStudy() {
     launch,
     syncLocation,
     close() {
+      if (running) {
+        releaseComparison();
+        $('raceStatus').textContent = '';
+      }
       importId++;
       cancelLegacy();
       corpus.close();

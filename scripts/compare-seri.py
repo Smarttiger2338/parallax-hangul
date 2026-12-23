@@ -12,12 +12,17 @@ import numpy as np
 
 src = Path(__file__).resolve().parents[1] / 'src'
 work = Path(sys.argv[1])
+quality = json.loads((src.parent / 'docs/seri-quality.json').read_text())
+for split in ['train', 'test']:
+    for key, suffix in [('images', 'bin'), ('labels', 'ids')]:
+        if hashlib.sha256((work / (split + '.' + suffix)).read_bytes()).hexdigest() != quality[split][key]:
+            raise ValueError('정제 결과가 다릅니다: ' + split + '.' + suffix)
 test = np.memmap(work / 'test.bin', dtype='<f8', mode='r').reshape(-1, 576)
 truth = np.fromfile(work / 'test.ids', dtype='<u2').astype(int)
 learned = np.fromfile(work / 'train.ids', dtype='<u2')
 classes = np.unique(learned)
-assert len(learned) == 465675 and len(classes) == 520
-assert len(truth) == len(test) == 51785 and np.array_equal(classes, np.unique(truth))
+assert len(learned) == 465665 and len(classes) == 520
+assert len(truth) == len(test) == 51783 and np.array_equal(classes, np.unique(truth))
 synthetic = np.arange(11172)
 seen = np.isin(synthetic, classes)
 groups = {
@@ -71,14 +76,14 @@ def combined(x, y):
     return result
 
 
-def synthetic_images():
+def synthetic_images(variant=1000):
     # 브라우저와 같은 합성 검증 그림을 생성한다.
     raw = subprocess.check_output(['node', '-e', '''
         const {blocks} = require('./scripts/models.cjs');
         const data = new Float64Array(blocks.size * 576);
-        for (let i=0; i<blocks.size; i++) data.set(blocks.image(i), i * 576);
+        for (let i=0; i<blocks.size; i++) data.set(blocks.image(i,Number(process.argv[1])), i * 576);
         process.stdout.write(Buffer.from(data.buffer));
-    '''], cwd=src.parent)
+    ''', str(variant)], cwd=src.parent)
     return np.frombuffer(raw, dtype='d').reshape(11172, 576)
 
 
@@ -154,7 +159,46 @@ def export_errors():
         '// scripts/compare-seri.py --errors\nvar seriMatrices = ' + json.dumps(data, separators=(',', ':')) + ';\n')
 
 
-if sys.argv[2:] == ['--errors']:
+def compare_training():
+    # 정제 전 모델의 취약 집합은 사후 분석용이다. 학습 스크립트에는 전달하지 않는다.
+    files = {'previous': src / 'previous-weights.js', 'control': work / 'control.js',
+             'mixed': src / 'mixed-weights.js'}
+    pairs = {key: decode(file)[-1] for key, file in files.items()}
+
+    def scores(data, target):
+        results = {}
+        for name, pair in pairs.items():
+            (a, x), (b, y) = (predict(raw, data) for raw in pair)
+            results[name] = np.stack([a, b, combined(x, y)]) == target
+        return results
+
+    def counts(results, mask):
+        return {name: rows[:, mask].sum(axis=1).tolist() for name, rows in results.items()}
+
+    actual = scores(test, truth)
+    weak = [i for i in classes if actual['previous'][2, truth == i].mean() < 0.6]
+    subset = np.isin(truth, weak)
+    output = {
+        'sha256': {k: hashlib.sha256(f.read_bytes()).hexdigest() for k, f in files.items()},
+        'real': {'n': len(truth), **counts(actual, slice(None))},
+        'weak': {'n': int(subset.sum()), **counts(actual, subset)},
+        'letters': {chr(0xac00 + i): {'n': int((truth == i).sum()), **counts(actual, truth == i)}
+                    for i in weak},
+    }
+    variants = []
+    for variant in range(2101, 2106):
+        data = synthetic_images(variant)
+        variants.append(scores(data, synthetic))
+    total = {key: np.concatenate([v[key] for v in variants], axis=1) for key in pairs}
+    output['variants'] = {'n': len(synthetic) * len(variants), **counts(total, slice(None))}
+    (src.parent / 'docs/augmentation.json').write_text(
+        json.dumps(output, ensure_ascii=False, indent=2) + '\n')
+    print(output['real'], output['weak'], output['variants'])
+
+
+if sys.argv[2:] == ['--augmentation']:
+    compare_training()
+elif sys.argv[2:] == ['--errors']:
     export_errors()
 elif len(sys.argv) > 2:
     images = synthetic_images()

@@ -138,27 +138,27 @@ async function main() {
   const atlas = blockAtlas(),
     view = atlas.subset();
   for (const [key, count] of [
-    ['all', 420],
-    ['4', 51],
-    ['lost', 34],
-    ['3', 18],
-    ['1', 179],
-    ['2', 172],
+    ['all', 426],
+    ['4', 55],
+    ['lost', 31],
+    ['3', 17],
+    ['1', 178],
+    ['2', 176],
   ]) {
     assert.equal(mistakeList(view, 35, key).ids.length, count);
   }
   assert.equal(mistakeList(view, 0, 'lost').ids.length, 0);
   const same = mistakeList(view, 35, '4');
-  assert.equal(same.ids[0], blocks.index('꾵'));
+  assert.equal(same.ids[0], blocks.index('먪'));
   const parts = syllableAccuracy(view, 35);
   assert.deepEqual(
     parts.map(r => [r.n, r.a, r.b]),
     [
-      [11172, 11062, 11065],
-      [11172, 11134, 11120],
-      [11172, 11072, 11074],
-      [399, 385, 383],
-      [10773, 10546, 10541],
+      [11172, 11070, 11074],
+      [11172, 11119, 11118],
+      [11172, 11074, 11069],
+      [399, 385, 385],
+      [10773, 10539, 10537],
     ],
   );
   const subset = atlas.subset(0, 0);
@@ -182,7 +182,7 @@ async function main() {
   assert.equal(same.pairs[0][1].length, 7);
   assert.deepEqual(
     same.pairs[0][1].slice(0, 2).map(i => blocks.labels[i]),
-    ['꾵', '쌑'],
+    ['듙', '쌭'],
   );
   for (const [, ids] of same.pairs) {
     const members = new Set(ids);
@@ -193,7 +193,7 @@ async function main() {
   }
   const x = blocks.image(same.ids[0]);
   const { a } = atlas.classify(x, null, 35)[0];
-  assert.equal(answerScore(a, '꾤'), a.score);
+  assert.equal(answerScore(a, '먤'), a.score);
   assert.ok(Number.isFinite(answerScore(a, '힣')));
   checkPredictions('block', blocks.labels, atlas.classify, x, blocks.image(28), blocks.image(1763));
 

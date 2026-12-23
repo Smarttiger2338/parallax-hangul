@@ -643,10 +643,14 @@ function createCoach({ tasks, redraw, format, custom }) {
         return mergeHistory(current, plan, { raw, stored: true });
       }
       // 손상된 이전 원본에서는 삭제 여부를 판단할 수 없어 두 목록의 글씨를 모두 보존한다.
-      const base =
-        current.originals.has(current.raw) || current.raw === undefined
-          ? null
-          : decodeRecords(current, current.raw);
+      let base = null;
+      if (current.raw !== undefined) {
+        try {
+          base = decodeRecords(current, current.raw);
+        } catch {
+          // 보관 후 저장에 실패하면 원본 목록이 비어도 비교 기준은 여전히 손상된 상태다.
+        }
+      }
       const plan = planLessonMerge(stored, current.adapter.serialize(), base, answers);
       mergeHistory(current, plan, { raw });
     } catch {
